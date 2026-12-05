@@ -1397,7 +1397,18 @@
       }
     });
     $('btnChat').hidden = !liveOn;
-    if (liveOn && Store.servers) Store.servers().then(function (l) { multiServer = l.length > 1; updateLiveCount(); });
+    if (liveOn && Store.servers) {
+      // 서버 수는 처음 한 번, 그 뒤 5분마다 확인해요 (새 서버가 자동으로 열리면 로비에 들어가 서버별 인원을 세요)
+      const checkServers = function () {
+        Store.serverStats().then(function (l) {
+          multiServer = l.length > 1;
+          if (multiServer && Live.ensureLobby) Live.ensureLobby();
+          updateLiveCount();
+        });
+      };
+      checkServers();
+      setInterval(checkServers, 5 * 60000);
+    }
     if (liveOn && Store.visitCount) Store.visitCount().then(function (n) { visitTotal = n; updateLiveCount(); });
     updateLiveCount();
     if (!liveOn) return;

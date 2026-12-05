@@ -270,6 +270,13 @@
     });
   }
 
+  // 서버가 하나일 때 들어와서 로비에 없던 사람도, 서버가 둘 이상이 되면 로비에 들어가 인원에 잡히게 해요
+  function ensureLobby() {
+    const client = Store.realtimeClient && Store.realtimeClient();
+    if (lobby || !client) return Promise.resolve(false);
+    return enterLobby(client).then(function () { return true; });
+  }
+
   // 다른 서버로 옮기기 (서버 목록 창 · 빈자리 많은 서버로 · 친구 돌탑 찾기)
   //  지금 채널에서 나와 새 서버 채널에 들어가고, 돌탑 목록도 그 서버 것으로 다시 받아요(Store.setServer)
   function switchServer(id) {
@@ -394,6 +401,8 @@
     server: function () { return { id: server || 1, name: serverName || '서버 ' + (server || 1) }; },
     // 다른 서버로 옮기기 → Promise<boolean>
     switchServer: switchServer,
+    // 서버가 둘 이상이 된 뒤 로비에 들어가기 (서버별 인원 세기)
+    ensureLobby: ensureLobby,
     // 로비에서 센 서버별 인원 (나 빼고) — 서버가 하나면 빈 객체
     serverCounts: function () { return lobby ? lobbyTally() : {}; },
     count: function () { return peers.size; },

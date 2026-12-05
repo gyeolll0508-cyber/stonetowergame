@@ -427,7 +427,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" integrity="sha384-rwykjmWNwVxboyFmvK9OXN0wj9hnMHA2aAHtits54DuACyCq0M2PrSNxhRb+hvXT" crossorigin="anonymous"></script>
   <script src="js/supabase-config.js?v=2026120301"></script>
   <script src="js/store.js?v=2026120602"></script>
-  <script src="js/live.js?v=2026120602"></script>
+  <script src="js/live.js?v=2026120603"></script>
   <!-- 친구와 번갈아 돌 쌓기 -->
   <script src="js/coop.js?v=2026112502"></script>
   <!-- 돌탑 인증샷(폴라로이드) 찍기·저장 -->
@@ -488,7 +488,7 @@
         // 서버에 저장된 건물 배치를 먼저 받아 와요 (늦으면 2.5초 뒤 지난번 배치로 시작)
         return window.Layout ? Layout.ready(2500) : null;
       }).then(function () {
-        return load('js/main.js?v=2026120602');
+        return load('js/main.js?v=2026120603');
       }).then(function () {
         hideLoading();
         if (reason === 'file') App.toast('3D는 로컬 서버로 열어야 보여요. 지금은 2D 지도예요 🗺️');
