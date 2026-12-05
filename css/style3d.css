@@ -156,7 +156,26 @@ body.stacking #labels3d { display: none; }
 body.stacking .chatbox, body.stacking #btnChat { display: none; }
 
 /* 👥 접속자 수 */
-.live-count { background: #e3f5e2; font-weight: 700; }
+.live-count { background: #e3f5e2; font-family: inherit; font-size: 11px; font-weight: 700; color: inherit; cursor: pointer; }
+.live-count:hover { filter: brightness(.97); }
+
+/* 🧭 서버 둘러보기 (B3) */
+.srv-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; max-height: min(52vh, 420px); overflow-y: auto; }
+.srv-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--paper); }
+.srv-list li.here { background: #fff4dc; }
+.srv-list li.closed { opacity: .75; }
+.srv-list .srv-name { font-weight: 700; }
+.srv-list .srv-meta { grid-column: 1; font-size: 13px; color: var(--muted); }
+.srv-list .srv-free { grid-column: 1; height: 8px; border-radius: 4px; background: var(--paper-2); overflow: hidden; border: 1px solid rgba(74, 61, 51, .25); }
+.srv-list .srv-free i { display: block; height: 100%; background: var(--ok); }
+.srv-list .srv-free i.low { background: var(--warn); }
+.srv-list .btn { grid-column: 2; grid-row: 1 / span 3; min-height: 40px; padding: 0 12px; font-size: 14px; }
+.srv-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.srv-note:empty { display: none; }
+
+/* 순위 창: 다른 서버에서 찾은 돌탑 (B3·B6) */
+.list-other-head { margin: 10px 4px 4px; font-size: 13px; color: var(--muted); font-weight: 700; }
+.tower-item .srv-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; background: var(--paper-2); font-size: 12px; font-weight: 700; color: var(--ink); }
 
 /* UI 접기·펼치기 버튼 (왼쪽 가운데) */
 .ui-fold {
@@ -491,7 +510,7 @@ body.stacking .edge-notice { display: none; }
 
 @media (max-width: 760px) {
   .minimap { border-radius: 14px; }
-  .mm-fold { width: 22px; height: 22px; top: 4px; left: 4px; }
+  .mm-fold { width: 24px; height: 24px; top: 4px; left: 4px; }
   .mm-key { display: none; }
 }
 
@@ -713,6 +732,18 @@ body.admin-on .loc, body.admin-on #myCard, body.admin-on .chatbox { display: non
 .admin-panel .ad-now { margin: 0; line-height: 1.5; }
 .admin-panel .ad-check { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.4; cursor: pointer; }
 .admin-panel .ad-check input { margin-top: 2px; }
+/* 통계 탭 (B4) */
+.admin-panel .ad-days { padding: 5px 6px; border: 2px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; }
+.admin-panel .ad-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.admin-panel .ad-stat-grid > div { display: grid; gap: 2px; padding: 6px 8px; border-radius: 10px; background: var(--paper-2); }
+.admin-panel .ad-stat-grid small { color: var(--muted); font-size: 11px; }
+.admin-panel .ad-stat-grid b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.admin-panel .ad-stat-grid b.sm { font-size: 12px; font-weight: normal; }
+.admin-panel .ad-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.admin-panel .ad-table th, .admin-panel .ad-table td { padding: 3px 6px; border-bottom: 1px solid var(--paper-2); text-align: right; }
+.admin-panel .ad-table th:first-child, .admin-panel .ad-table td:first-child { text-align: left; }
+.admin-panel .ad-table th { color: var(--muted); font-weight: normal; }
+.admin-panel .ad-logs li { cursor: default; font-size: 12px; }
 
 /* 돌 종류는 무작위 — 트레이는 지금 돌을 보여주기만 해요 */
 #skTray .tray-btn { pointer-events: none; cursor: default; opacity: .45; }
@@ -764,3 +795,73 @@ body.stacking .photo-btn, body.photo-open .photo-btn { display: none; }
   .photo-img { transition: none; }
   .photo-flash.go { animation: none; }
 }
+
+/* =========================================================
+ * 출시 준비 (2026-12-03)
+ * ========================================================= */
+
+/* 지도 접기 버튼: 보이는 크기는 24px, 누르는 곳은 44px (A3·B6) */
+.mm-fold::before { content: ''; position: absolute; inset: -10px; }
+
+/* 순위·돌탑 창 손잡이: 끌어내려 닫기 (B6) */
+.sheet-grab { touch-action: none; cursor: grab; padding: 8px 0; background-clip: content-box; height: 21px; box-sizing: border-box; }
+
+/* ‘여기에 돌탑 쌓기’를 못 쓰는 자리 (B6) — 눌러도 되지만 흐리게, 누르면 이유를 알려 줘요 */
+.actionbar .btn.primary.dim { opacity: .6; filter: saturate(.5); }
+.build-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + var(--safe-bottom));
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 14px;
+  border: 2.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.build-hint[hidden] { display: none; }
+.build-hint .btn { flex: none; min-height: 40px; padding: 0 12px; font-size: 14px; }
+@media (max-width: 520px) {
+  .build-hint { flex-wrap: wrap; justify-content: flex-end; bottom: calc(76px + var(--safe-bottom)); }
+  .build-hint span { flex: 1 1 100%; }
+}
+
+/* 순위 창 검색칸 (B6) */
+.list-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0 6px;
+  padding: 9px 12px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 15px;
+}
+
+/* 개인정보 한 줄 (B1) */
+.privacy-note { margin: 10px 0 6px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* 도움말: 핵심 3단계 + 접은 자세한 설명 (B6), 휴대폰/PC 설명 나눠 보이기 */
+.help-short { list-style: none; padding-left: 0; }
+.help-short li { margin-bottom: 8px; }
+.help-more { margin: 6px 0 12px; }
+.help-more summary { cursor: pointer; color: var(--muted); font-size: 13.5px; padding: 6px 0; }
+.help-more .help { max-height: 40vh; overflow: auto; }
+.for-touch { display: none; }
+@media (pointer: coarse) {
+  .for-touch { display: inline; }
+  .for-mouse { display: none; }
+}
+
+/* 관리자 패널: 탭 7개는 2줄, 서버·지운 돌탑 표 (B4) */
+.admin-panel .ad-gap, .admin-panel .ad-cap { width: 64px; padding: 2px 4px; font: inherit; text-align: right; }
+.admin-panel .ad-srv-open, .admin-panel .ad-restore { padding: 2px 8px; font-size: 12px; min-height: 0; }

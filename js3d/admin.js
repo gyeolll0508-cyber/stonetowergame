@@ -4,7 +4,11 @@
  *  - 🏢 건물: 건물·연못·운동장을 끌어서 옮기고 크기·층수·색·이름 바꾸기, 추가·복제·삭제
  *  - 🛣 길: 길을 누르면 양 끝에 손잡이 → 손잡이 끌기 = 끝점 옮기기, 길 끌기 = 통째로 옮기기
  *  - 🗺 맵: 맵 가로·세로 크기 (동쪽·남쪽으로 늘어나요, 적용하면 새로고침)
- *  - 🪨 돌탑: 돌탑 찾기·지우기
+ *  - 🪨 돌탑: 돌탑 찾기·지우기, 지운 돌탑 7일 안에 되돌리기
+ *  - 📊 방문자: 방문·단계별 도달·서버별 방문·동시 접속 (B4)
+ *  - 🖥 서버: 서버별 접속 인원, 열기·닫기, 돌탑 간격, 서버 추가 (B3·B4)
+ *  - 📜 기록: 관리 기록·화면 오류(client_errors)·신고(reports) (B4·B9)
+ *  ※ 패널은 관리자 계정에서만 열려요. 저장·삭제·통계는 Supabase에서도 관리자(profiles.role = 'admin')만 돼요 (A1).
  *  - 💾 저장: Supabase(campus_layout)가 있으면 모두에게, 없으면 이 브라우저에만
  *  - 📥 파일 받기: js/layout-data.js 파일 → 프로젝트에 덮어쓰고 커밋하면 모두에게
  *    (저장·불러오기는 js/layout.js)
@@ -13,7 +17,7 @@
  *        오른쪽 드래그/Q·E = 회전 · Delete = 지우기 · Esc = 선택 해제 · Ctrl+S = 저장
  * ========================================================= */
 import * as THREE from 'three';
-import * as L from './logic.js?v=2026112501';
+import * as L from './logic.js?v=2026120301';
 
 const DATA = window.DATA;
 const Store = window.Store;
@@ -27,7 +31,7 @@ const REOPEN_KEY = 'cbnu-admin-reopen';
 
 let ctx = null;
 let on = false;
-let tab = 'places';      // 'places' 건물 | 'roads' 길 | 'map' 맵 | 'towers' 돌탑
+let tab = 'places';      // 'places' 건물 | 'roads' 길 | 'map' 맵 | 'towers' 돌탑 | 'stats' 통계
 let sel = null;          // 고른 장소 (DATA.PLACES 안의 객체)
 let selRoad = null;      // 고른 길 (DATA.ROADS 안의 객체)
 let selTower = null;     // 고른 돌탑 id
@@ -617,7 +621,7 @@ function applySize() {
 function removeTower() {
   const t = selTower && Store.getTower(selTower);
   if (!t) return;
-  const where = t.rid ? '모든 사람에게서 사라지고 되돌릴 수 없어요.' : (t.demo ? '예시 돌탑이라 이 브라우저에서만 사라져요.' : '이 브라우저에서만 사라져요.');
+  const where = t.rid ? '모든 사람에게서 사라져요. 7일 안에는 아래 ‘지운 돌탑’에서 되돌릴 수 있어요.' : '이 브라우저에서만 사라져요.';
   if (!confirm('‘' + t.name + '’님의 돌탑(' + t.best + '층)을 지울까요?\n' + where)) return;
   if (el.towerDel) el.towerDel.disabled = true;
   Store.adminRemoveTower(t.id).then(function (r) {
@@ -627,7 +631,225 @@ function removeTower() {
     selTower = null;
     ctx.highlight(null);
     renderTowers();
+    renderTrash();
   });
+}
+
+function restoreTower(rid, btn) {
+  if (!confirm('이 돌탑을 되돌릴까요? 같은 자리에 다시 세워져요.')) return;
+  if (btn) btn.disabled = true;
+  Store.adminRestore(rid).then(function (r) {
+    if (btn) btn.disabled = false;
+    if (!r.ok) { toast(r.error); return; }
+    toast('↩ 돌탑을 되돌렸어요');
+    renderTrash();
+  });
+}
+
+/* ----- 통계 탭 (B4): 방문·단계·서버·변경분 조회·관리 기록 ----- */
+
+const STAGE_LABEL = ['입장', '첫 돌', '게시 버튼', '계정 연결', '게시 완료'];
+let statsDays = 7;
+let statsBusy = false;
+
+function num(n) { return n == null ? '–' : Number(n).toLocaleString(); }
+function pct(a, b) { return b ? Math.round(a / b * 1000) / 10 + '%' : '–'; }
+function kb(bytes) { return bytes >= 1024 ? Math.round(bytes / 102.4) / 10 + ' KB' : bytes + ' B'; }
+
+function funnelRows(list) {
+  if (!list || !list.length) return '<tr><td colspan="3" class="muted">기록 없음</td></tr>';
+  const base = list[0].visits;
+  return list.map(function (r) {
+    return '<tr><td>' + r.stage + ' ' + STAGE_LABEL[r.stage] + '</td><td>' + num(r.visits) + '</td><td>' + pct(r.visits, base) + '</td></tr>';
+  }).join('');
+}
+
+function renderStats() {
+  if (!el.stats) return;
+  el.statsLive.innerHTML = liveHtml();
+  el.statsSync.innerHTML = syncHtml();
+  if (statsBusy) return;
+  statsBusy = true;
+  el.statsBody.innerHTML = '<p class="muted small">불러오는 중…</p>';
+  Store.isAdmin().then(function (admin) {
+    if (!admin) {
+      statsBusy = false;
+      el.statsBody.innerHTML = NOT_ADMIN_HTML;
+      return;
+    }
+    return Store.visitStats(statsDays).then(function (r) {
+      statsBusy = false;
+      el.statsBody.innerHTML = statsHtml(r);
+    });
+  }).catch(function () {
+    statsBusy = false;
+    el.statsBody.innerHTML = '<p class="ad-msg">통계를 불러오지 못했어요.</p>';
+  });
+}
+
+function statsHtml(r) {
+  if (!r.ok) return '<p class="ad-msg">' + esc(r.error) + '</p>';
+  const d = r.data || {};
+  const daily = (d.daily || []).slice(-14).reverse().map(function (x) {
+    return '<tr><td>' + esc(String(x.day).slice(5)) + '</td><td>' + num(x.visits) + '</td><td>' + num(x.browsers) + '</td></tr>';
+  }).join('') || '<tr><td colspan="3" class="muted">기록 없음</td></tr>';
+  const bySrv = (d.by_server || []).map(function (x) { return '서버 ' + (x.server == null ? '?' : x.server) + ' ' + num(x.visits) + '회'; }).join(' · ') || '–';
+  return '<div class="ad-stat-grid">' +
+      '<div><small>방문(30분 단위)</small><b>' + num(d.visits) + '</b></div>' +
+      '<div><small>추정 방문자</small><b>' + num(d.estimated_visitors) + '</b></div>' +
+      '<div><small>확인된 방문자</small><b>' + num(d.confirmed_visitors) + '</b></div>' +
+      '<div><small>최대 동시 접속(추정)</small><b>' + num(d.peak_concurrent) + '</b></div>' +
+      '<div><small>첫 돌까지(중앙값)</small><b>' + (d.first_stone_median_s == null ? '–' : d.first_stone_median_s + '초') + '</b></div>' +
+      '<div><small>서버별 방문</small><b class="sm">' + bySrv + '</b></div>' +
+    '</div>' +
+    '<div class="ad-sel-head">단계별 도달 (새로 온 사람)</div>' +
+    '<table class="ad-table"><tr><th>단계</th><th>방문</th><th>입장 대비</th></tr>' + funnelRows(d.funnel_new) + '</table>' +
+    '<details><summary class="small">전체 방문 (이미 돌탑이 있던 사람 포함)</summary>' +
+      '<table class="ad-table"><tr><th>단계</th><th>방문</th><th>입장 대비</th></tr>' + funnelRows(d.stages) + '</table></details>' +
+    '<div class="ad-sel-head">날짜별 (최근 14일)</div>' +
+    '<table class="ad-table"><tr><th>날짜</th><th>방문</th><th>브라우저</th></tr>' + daily + '</table>' +
+    '<p class="ad-hint">추정 방문자 = 브라우저 수(계정을 연결한 브라우저는 계정 하나로 묶어요). 확인된 방문자 = 이메일·구글을 연결한 계정 수. ' +
+    '동시 접속은 방문 시작~마지막 신호(2분 간격) 구간을 겹쳐 센 추정값이에요.</p>';
+}
+
+const NOT_ADMIN_HTML = '<p class="ad-msg">관리자 계정으로 로그인해야 볼 수 있어요.</p>' +
+  '<p class="ad-hint">🔐 로그인 → 다른 기기에서 로그인으로 관리자 이메일(또는 구글) 계정에 들어오세요. 관리자 지정은 Supabase SQL Editor에서 ' +
+  'profiles 표에 role = \'admin\'으로 넣어요 (supabase/migrations/…_release.sql 맨 위 설명). ' +
+  '건물 배치 저장·돌탑 삭제도 관리자만 돼요.</p>';
+
+function when(s) {
+  const t = new Date(s);
+  return (t.getMonth() + 1) + '/' + t.getDate() + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+}
+
+const ACTION_LABEL = {
+  delete_tower: '🗑 돌탑 삭제', restore_tower: '↩ 돌탑 되돌리기', save_layout: '💾 배치 저장',
+  set_server: '🖥 서버 설정', auto_open_server: '🤖 자동 서버 열기', cleanup_anon: '🧹 빈 익명 계정 정리'
+};
+
+function logsHtml(r) {
+  if (!r.ok) return '<p class="ad-msg">' + esc(r.error) + '</p>';
+  const rows = (r.data || []).map(function (x) {
+    const what = ACTION_LABEL[x.action] || esc(x.action);
+    return '<li>' + when(x.created_at) + ' · ' + what + (x.target && x.action !== 'save_layout' ? ' #' + esc(x.target) : '') + '</li>';
+  }).join('') || '<li class="muted">기록 없음</li>';
+  return '<div class="ad-sel-head">관리 기록 (최근 30개)</div><ul class="ad-list ad-logs">' + rows + '</ul>';
+}
+
+function errorsHtml(r) {
+  if (!r.ok) return '<p class="ad-msg">' + esc(r.error) + '</p>';
+  const rows = (r.data || []).map(function (x) {
+    return '<li title="' + esc(x.user_agent || '') + '">' + when(x.created_at) + ' · ' + esc(String(x.message || '').slice(0, 140)) +
+      ' <span class="muted">' + esc(String(x.url || '').slice(0, 40)) + '</span></li>';
+  }).join('') || '<li class="muted">오류 없음 🎉</li>';
+  return '<div class="ad-sel-head">화면 오류 (최근 30개)</div><ul class="ad-list ad-logs">' + rows + '</ul>';
+}
+
+function reportsHtml(r) {
+  if (!r.ok) return '<p class="ad-msg">' + esc(r.error) + '</p>';
+  const rows = (r.data || []).map(function (x) {
+    return '<li>' + when(x.created_at) + ' · 🚩 ' + esc(x.target_name || '?') + (x.server_id ? ' (서버 ' + x.server_id + ')' : '') +
+      (x.text ? ' · “' + esc(x.text) + '”' : '') + '</li>';
+  }).join('') || '<li class="muted">신고 없음</li>';
+  return '<div class="ad-sel-head">신고 (최근 30개)</div><ul class="ad-list ad-logs">' + rows + '</ul>';
+}
+
+/* ----- 기록 탭 (B4): 관리 기록 · 화면 오류 · 신고 ----- */
+let logsBusy = false;
+function renderLogs() {
+  if (!el.logsBody || logsBusy) return;
+  logsBusy = true;
+  el.logsBody.innerHTML = '<p class="muted small">불러오는 중…</p>';
+  Store.isAdmin().then(function (admin) {
+    if (!admin) { logsBusy = false; el.logsBody.innerHTML = NOT_ADMIN_HTML; return; }
+    return Promise.all([Store.adminLogs(), Store.clientErrors(), Store.reports()]).then(function (res) {
+      logsBusy = false;
+      el.logsBody.innerHTML = reportsHtml(res[2]) + errorsHtml(res[1]) + logsHtml(res[0]);
+    });
+  }).catch(function () {
+    logsBusy = false;
+    el.logsBody.innerHTML = '<p class="ad-msg">기록을 불러오지 못했어요.</p>';
+  });
+}
+
+/* ----- 서버 탭 (B3·B4): 열기·닫기, 돌탑 간격, 서버 추가 ----- */
+let serversBusy = false;
+function renderServers() {
+  if (!el.srvBody || serversBusy) return;
+  serversBusy = true;
+  el.srvBody.innerHTML = '<p class="muted small">불러오는 중…</p>';
+  Promise.all([Store.reloadServers ? Store.reloadServers() : Store.servers(), Store.isAdmin()]).then(function (res) {
+    serversBusy = false;
+    const list = res[0] || [], admin = res[1];
+    const L2 = window.Live;
+    const counts = L2 && L2.serverCounts ? L2.serverCounts() : {};
+    const me2 = L2 && L2.isOnline && L2.isOnline() ? L2.server().id : 0;
+    el.srvBody.innerHTML = (admin ? '' : NOT_ADMIN_HTML) +
+      '<table class="ad-table"><tr><th>서버</th><th>접속</th><th>돌탑·빈자리</th><th>용량</th><th>간격(m)</th><th>상태</th></tr>' +
+      list.map(function (s) {
+        const n = (counts[s.id] || 0) + (s.id === me2 ? 1 : 0);
+        const free = s.free_ratio == null ? '–' : (s.towers | 0) + '개 · ' + Math.round(Number(s.free_ratio) * 100) + '%';
+        const cap = s.capacity == null ? '–' : '<input type="number" class="ad-cap" min="50" max="5000" step="50" value="' + s.capacity + '"' + (admin ? '' : ' disabled') + '>';
+        return '<tr data-s="' + s.id + '"><td>' + esc(s.name) + (s.id === me2 ? ' ⭐' : '') + '</td><td>' + n + '명</td>' +
+          '<td>' + free + '</td><td>' + cap + '</td>' +
+          '<td><input type="number" class="ad-gap" min="2" max="20" step="0.5" value="' + (s.tower_gap / 10) + '"' + (admin ? '' : ' disabled') + '></td>' +
+          '<td><button type="button" class="btn ad-srv-open" data-open="' + (s.is_open ? '1' : '0') + '"' + (admin ? '' : ' disabled') + '>' +
+            (s.is_open ? '🟢 열림' : '⚪ 닫힘') + '</button></td></tr>';
+      }).join('') + '</table>' +
+      (admin ? '<div class="ad-row"><button type="button" class="btn" data-a="srvAdd">＋ 서버 추가</button></div>' : '') +
+      '<p class="ad-hint">닫힌 서버에는 새로 들어오는 사람을 배정하지 않아요(이미 돌탑이 있는 사람·?server=N 주소는 들어갈 수 있어요). ' +
+      '간격은 새로 세우는 돌탑부터 적용돼요. 접속 인원은 로비 채널로 센 값이라 서버가 하나면 내 서버만 보여요. ' +
+      '서버마다 지도가 따로라 돌탑 간격도 같은 서버끼리만 봐요. 용량은 한 지도에 들어가는 돌탑 수(추정)로, 빈자리 = 1 − 돌탑 수/용량이에요. ' +
+      '열린 서버가 모두 빈자리 20% 아래가 되면 새 서버가 자동으로 열려요(관리 기록에 🤖 자동 서버 열기).</p>';
+  }, function () {
+    serversBusy = false;
+    el.srvBody.innerHTML = '<p class="ad-msg">서버 목록을 불러오지 못했어요.</p>';
+  });
+}
+
+function setServer(o, msg) {
+  Store.adminSetServer(o).then(function (r) {
+    if (!r.ok) { toast('서버 설정 실패: ' + r.error); renderServers(); return; }
+    toast(msg);
+    renderServers();
+  });
+}
+
+/* ----- 돌탑 탭: 지운 돌탑 (7일 보관, B4) ----- */
+function renderTrash() {
+  if (!el.trash) return;
+  if (!Store.adminTrash || Store.onlineStatus() === 'off') { el.trash.innerHTML = ''; return; }
+  Store.adminTrash().then(function (r) {
+    if (!r.ok) { el.trash.innerHTML = ''; return; }
+    const rows = (r.data || []).map(function (x) {
+      return '<li>' + when(x.deleted_at) + ' · ' + esc(x.nickname || '?') + ' · ' + (x.height || 0) + '층 ' +
+        '<button type="button" class="btn ad-restore" data-rid="' + esc(String(x.tower_id)) + '">↩ 되돌리기</button></li>';
+    }).join('');
+    el.trash.innerHTML = rows ? '<div class="ad-sel-head">지운 돌탑 (7일 동안 되돌릴 수 있어요)</div><ul class="ad-list ad-logs">' + rows + '</ul>' : '';
+  });
+}
+
+function liveHtml() {
+  const L2 = window.Live;
+  if (!L2 || !L2.isOnline || !L2.isOnline()) return '<p class="muted small">실시간 연결 없음</p>';
+  const me2 = L2.server();
+  const counts = L2.serverCounts();
+  const ids = Object.keys(counts).map(Number);
+  if (ids.indexOf(me2.id) < 0) ids.push(me2.id);
+  ids.sort(function (a, b) { return a - b; });
+  const list = ids.map(function (id) {
+    const n = (counts[id] || 0) + (id === me2.id ? 1 : 0);
+    return (id === me2.id ? '<b>서버 ' + id + '</b>' : '서버 ' + id) + ' ' + n + '명';
+  }).join(' · ');
+  return '<p class="small">🔌 지금 ' + esc(me2.name) + ' · 같은 서버 ' + (L2.count() + 1) + '명' +
+    (Object.keys(counts).length ? '<br>로비 집계: ' + list : '') + '</p>';
+}
+
+function syncHtml() {
+  const s = Store.syncStats ? Store.syncStats() : null;
+  if (!s || !s.polls) return '';
+  return '<p class="ad-hint">돌탑 목록 받기(' + (s.mode === 'delta' ? '변경분' : '전체') + ' 모드): ' + s.polls + '번 (전체 ' + s.full + ' · 변경분 ' + s.delta + ') · ' +
+    '마지막 ' + s.lastRows + '행 ' + kb(s.lastBytes) + ' ' + s.lastMs + 'ms · 평균 ' + s.avgMs + 'ms · 누적 ' + kb(s.bytes) + '</p>';
 }
 
 /* ---------------- 저장 · 파일 ---------------- */
@@ -689,7 +911,25 @@ function resetDefault() {
 
 /* ---------------- 들어가기 / 나가기 ---------------- */
 
+// 패널은 관리자 계정에서만 열려요 (B4). 실제 권한(저장·삭제)은 DB가 다시 검사해요 (A1)
+//  서버가 없거나(오프라인 미리보기) 릴리즈 SQL 전이면 예전처럼 열려요 — 그때는 서버도 잠겨 있지 않아요
+let checking = false;
 function open() {
+  if (on || checking) return;
+  checking = true;
+  el.fab.disabled = true;
+  Store.adminAccess().then(function (a) {
+    checking = false;
+    el.fab.disabled = false;
+    if (a === 'no') {
+      toast('관리자 계정으로 로그인해야 열 수 있어요 🔐 (오른쪽 위 🔐 로그인)');
+      return;
+    }
+    openPanel();
+  });
+}
+
+function openPanel() {
   if (on) return;
   on = true;
   el.panel.hidden = false;
@@ -735,6 +975,8 @@ function buildUI() {
       '<div class="ad-tabs">' +
         '<button type="button" data-tab="places">🏢 건물</button><button type="button" data-tab="roads">🛣 길</button>' +
         '<button type="button" data-tab="map">🗺 맵</button><button type="button" data-tab="towers">🪨 돌탑</button>' +
+        '<button type="button" data-tab="stats">📊 방문자</button><button type="button" data-tab="servers">🖥 서버</button>' +
+        '<button type="button" data-tab="logs">📜 기록</button>' +
       '</div>' +
       '<div class="ad-pane" data-pane="places">' +
         '<div class="ad-row"><button type="button" class="btn primary" data-a="add">＋ 건물 추가</button></div>' +
@@ -767,7 +1009,24 @@ function buildUI() {
         '<small class="ad-tcount muted"></small>' +
         '<ul class="ad-list ad-tlist"></ul>' +
         '<div class="ad-tsel"></div>' +
-        '<p class="ad-hint">캠퍼스에서 돌탑을 눌러도 골라져요 · Del: 삭제 · 지운 돌탑은 되돌릴 수 없어요</p>' +
+        '<div class="ad-trash"></div>' +
+        '<p class="ad-hint">캠퍼스에서 돌탑을 눌러도 골라져요 · Del: 삭제 · 서버에서 지운 돌탑은 7일 동안 되돌릴 수 있어요</p>' +
+      '</div>' +
+      '<div class="ad-pane" data-pane="servers" hidden>' +
+        '<div class="ad-row"><button type="button" class="btn" data-a="servers">🔄 새로</button></div>' +
+        '<div class="ad-srv"></div>' +
+      '</div>' +
+      '<div class="ad-pane" data-pane="logs" hidden>' +
+        '<div class="ad-row"><button type="button" class="btn" data-a="logs">🔄 새로</button></div>' +
+        '<div class="ad-lbody"></div>' +
+      '</div>' +
+      '<div class="ad-pane" data-pane="stats" hidden>' +
+        '<div class="ad-row"><select class="ad-days"><option value="1">오늘·어제</option><option value="7" selected>최근 7일</option>' +
+          '<option value="30">최근 30일</option><option value="90">최근 90일</option></select>' +
+          '<button type="button" class="btn" data-a="stats">🔄 새로</button></div>' +
+        '<div class="ad-slive"></div>' +
+        '<div class="ad-sbody"></div>' +
+        '<div class="ad-ssync"></div>' +
       '</div>' +
       '<div class="ad-foot">' +
         '<button type="button" class="btn primary" data-a="save">💾 저장</button>' +
@@ -794,7 +1053,38 @@ function buildUI() {
   });
   el.mapNow = $('.ad-now'); el.mapW = $('[data-k="mapW"]'); el.mapH = $('[data-k="mapH"]');
   el.mapDirX = $('[data-k="mapDirX"]'); el.mapDirY = $('[data-k="mapDirY"]');
+  el.stats = $('[data-pane="stats"]'); el.statsBody = $('.ad-sbody'); el.statsLive = $('.ad-slive'); el.statsSync = $('.ad-ssync');
+  $('.ad-days').addEventListener('change', function () { statsDays = +this.value || 7; renderStats(); });
   el.towerSearch = $('.ad-search'); el.towerCount = $('.ad-tcount'); el.towerList = $('.ad-tlist'); el.towerSel = $('.ad-tsel');
+  el.trash = $('.ad-trash'); el.srvBody = $('.ad-srv'); el.logsBody = $('.ad-lbody');
+  el.trash.addEventListener('click', function (ev) {
+    const b = ev.target.closest('.ad-restore');
+    if (b) restoreTower(b.dataset.rid, b);
+  });
+  // 서버 탭: 열기·닫기 버튼, 간격 바꾸기
+  el.srvBody.addEventListener('click', function (ev) {
+    const b = ev.target.closest('.ad-srv-open');
+    const tr = b && b.closest('[data-s]');
+    if (!tr) return;
+    const open2 = b.dataset.open !== '1';
+    setServer({ id: +tr.dataset.s, open: open2 }, open2 ? '🟢 서버를 열었어요' : '⚪ 서버를 닫았어요 (새로 오는 사람은 다른 서버로 가요)');
+  });
+  el.srvBody.addEventListener('change', function (ev) {
+    const capIn = ev.target.closest('.ad-cap');
+    if (capIn) {
+      const c = Math.round(Number(capIn.value));
+      const row = capIn.closest('[data-s]');
+      if (!isFinite(c) || c < 50 || c > 5000) { toast('용량은 50~5000개 사이로 정해 주세요'); renderServers(); return; }
+      setServer({ id: +row.dataset.s, capacity: c }, '서버 용량을 ' + c + '개로 바꿨어요');
+      return;
+    }
+    const inp = ev.target.closest('.ad-gap');
+    const tr = inp && inp.closest('[data-s]');
+    if (!tr) return;
+    const m = Number(inp.value);
+    if (!isFinite(m) || m < 2 || m > 20) { toast('간격은 2~20m 사이로 정해 주세요'); renderServers(); return; }
+    setServer({ id: +tr.dataset.s, gap: Math.round(m * 10) }, '돌탑 간격을 ' + m + 'm로 바꿨어요 (새 돌탑부터)');
+  });
 
   el.towerSearch.addEventListener('input', renderTowers);
   el.towerList.addEventListener('click', function (ev) {
@@ -819,7 +1109,10 @@ function buildUI() {
     focus((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2);
   });
   // 서버에서 돌탑 목록이 바뀌면 목록도 새로
-  if (Store.onChange) Store.onChange(function () { if (on && tab === 'towers') renderTowers(); });
+  if (Store.onChange) Store.onChange(function () {
+    if (on && tab === 'towers') renderTowers();
+    if (on && tab === 'stats') { el.statsSync.innerHTML = syncHtml(); el.statsLive.innerHTML = liveHtml(); }
+  });
 
   el.panel.addEventListener('click', function (ev) {
     const b = ev.target.closest('[data-a], [data-tab]');
@@ -844,6 +1137,16 @@ function buildUI() {
     else if (a === 'rfocus' && selRoad) focus((selRoad.x1 + selRoad.x2) / 2, (selRoad.y1 + selRoad.y2) / 2);
     else if (a === 'applySize') applySize();
     else if (a === 'tdel') removeTower();
+    else if (a === 'stats') renderStats();
+    else if (a === 'servers') renderServers();
+    else if (a === 'logs') renderLogs();
+    else if (a === 'srvAdd') {
+      Store.servers().then(function (list) {
+        const id = list.reduce(function (m, s) { return Math.max(m, s.id); }, 0) + 1;
+        if (!confirm('‘서버 ' + id + '’를 새로 열까요? 새로 오는 사람이 사람 적은 서버로 나뉘어 들어가요.')) return;
+        setServer({ id: id, open: true }, '＋ 서버 ' + id + '를 열었어요');
+      });
+    }
     else if (a === 'tfocus') { const t = Store.getTower(selTower); if (t) focus(t.x, t.y); }
   });
   // 패널 위에서 휠은 캠퍼스로 안 넘어가게
@@ -855,7 +1158,7 @@ function setTab(t) {
   if (!el.panel) return;
   el.panel.querySelectorAll('[data-tab]').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
   el.panel.querySelectorAll('[data-pane]').forEach(function (p) { p.hidden = p.dataset.pane !== t; });
-  el.foot.hidden = t === 'towers';
+  el.foot.hidden = ['towers', 'stats', 'servers', 'logs'].indexOf(t) >= 0;   // 💾 저장은 배치(건물·길·맵)만
   renderTab();
 }
 
@@ -863,7 +1166,10 @@ function renderTab() {
   if (tab === 'places') { renderList(); renderSel(); }
   else if (tab === 'roads') renderRoads();
   else if (tab === 'map') renderMap();
-  else if (tab === 'towers') renderTowers();
+  else if (tab === 'towers') { renderTowers(); renderTrash(); }
+  else if (tab === 'stats') renderStats();
+  else if (tab === 'servers') renderServers();
+  else if (tab === 'logs') renderLogs();
 }
 
 function renderHead() {
@@ -993,7 +1299,7 @@ function renderTowers() {
   el.towerList.innerHTML = list.map(function (t) {
     return '<li data-t="' + esc(t.id) + '" class="' + (t.id === selTower ? 'on' : '') + '">' +
       DATA.category(t.cat).emoji + ' ' + esc(t.name) + ' · ' + t.best + '층' +
-      (t.demo ? ' <span class="ad-tag">예시</span>' : '') + (Store.isMine(t.id) ? ' <span class="ad-tag">내 돌탑</span>' : '') + '</li>';
+      (Store.isMine(t.id) ? ' <span class="ad-tag">내 돌탑</span>' : '') + '</li>';
   }).join('') || '<li class="muted">돌탑이 없어요</li>';
   const t = selTower && Store.getTower(selTower);
   if (!t) {
@@ -1006,7 +1312,7 @@ function renderTowers() {
     '<div class="ad-sel-head">' + DATA.category(t.cat).emoji + ' ' + esc(t.name) + '</div>' +
     '<p class="ad-wish">“' + esc(t.wish || '') + '”</p>' +
     '<p class="muted small">' + t.best + '층 · ♥ ' + (t.likes || 0) + ' · ' + esc(L.locationName(t.x, t.y)) +
-      ' · ' + (t.rid ? '서버에 저장됨' : (t.demo ? '예시 (이 브라우저만)' : '이 브라우저만')) + '</p>' +
+      ' · ' + (t.rid ? '서버에 저장됨' + (t.server ? ' (서버 ' + t.server + ')' : '') : '이 브라우저만') + '</p>' +
     '<div class="ad-row">' +
       '<button type="button" class="btn" data-a="tfocus">🔍 보기</button>' +
       '<button type="button" class="btn danger" data-a="tdel">🗑 돌탑 삭제</button>' +

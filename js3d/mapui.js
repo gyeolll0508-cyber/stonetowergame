@@ -9,7 +9,7 @@
  *  좌표는 게임 좌표(px)를 그대로 써요. 캠퍼스 3000 × 2100px = 300m × 210m
  *  campus3d.js가 init(hooks)로 필요한 함수들을 넘겨주고, 매 프레임 frame()을 불러요.
  * ========================================================= */
-import * as L from './logic.js?v=2026112501';
+import * as L from './logic.js?v=2026120301';
 
 const DATA = window.DATA;
 const Store = window.Store;

@@ -29,12 +29,55 @@
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
 
+  /* ---- 창(.layer) 접근성 (A3) ----
+   *  창이 열리면 나머지 화면을 inert로 막아 Tab이 창 밖으로 나가지 않고,
+   *  닫으면 창을 연 버튼으로 포커스를 돌려줘요. (큰 지도 창 mapui.js와 같은 방식) */
+  let layerOpener = null;
+
+  function setInert(openEl) {
+    Array.prototype.forEach.call(document.body.children, function (el) {
+      if (el === openEl || el.id === 'toast' || el.id === 'backdrop' || el.tagName === 'SCRIPT') return;
+      if (openEl) {
+        if (!el.inert) { el.inert = true; el.dataset.inertByLayer = '1'; }
+      } else if (el.dataset.inertByLayer) {
+        el.inert = false;
+        delete el.dataset.inertByLayer;
+      }
+    });
+  }
+
+  // 창은 visibility 전환(0.2초)이 막 시작된 순간엔 아직 hidden이라 포커스가 안 들어가요 → 조금 뒤에
+  function focusFirst(layer) {
+    setTimeout(function () {
+      if (!layer.classList.contains('open') || layer.contains(document.activeElement)) return;
+      const f = layer.querySelector('input:not([disabled]):not([type="hidden"]), textarea, select, button:not([disabled]):not([hidden]), [href], [tabindex]:not([tabindex="-1"])');
+      if (f) f.focus({ preventScroll: true });
+    }, 60);
+  }
+
+  // 다른 창이 하나도 안 열려 있으면 inert를 풀고 연 버튼으로 포커스를 돌려줘요
+  function layersClosed() {
+    if (anyLayerOpen()) return;
+    $('backdrop').classList.remove('show');
+    setInert(null);
+    const o = layerOpener;
+    layerOpener = null;
+    if (o && document.contains(o) && o.offsetParent !== null && !(window.Stack && Stack.isActive && Stack.isActive())) {
+      try { o.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+    }
+  }
+
   function openLayer(id) {
+    if (!anyLayerOpen()) layerOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     document.querySelectorAll('.layer.open').forEach(function (l) {
       if (l.id !== id) l.classList.remove('open');
     });
-    $(id).classList.add('open');
+    const layer = $(id);
+    layer.classList.add('open');
     $('backdrop').classList.add('show');
+    setInert(null);
+    setInert(layer);
+    focusFirst(layer);
   }
 
   function closeLayers() {
@@ -42,9 +85,9 @@
     if (!Store.getProfile() && $('mWelcome').classList.contains('open')) return;
     dropAsk();
     document.querySelectorAll('.layer.open').forEach(function (l) { l.classList.remove('open'); });
-    $('backdrop').classList.remove('show');
     currentTowerId = null;
     Campus.highlight(null);
+    layersClosed();
   }
 
   // 도움 요청 창을 닫으면 요청도 취소(또는 거절)돼요
@@ -127,6 +170,9 @@
         b.style.background = c[0];
         b.dataset.color = c[0];
         b.title = c[1];
+        // 헤어스타일 버튼처럼 라디오로 알려 줘요 (화면 낭독기가 고른 색을 읽어요, B6)
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', 'false');
         b.setAttribute('aria-label', '옷 색 ' + c[1]);
         b.addEventListener('click', function () { pickColor(c[0]); });
         row.appendChild(b);
@@ -139,7 +185,9 @@
   function pickColor(c) {
     profileColor = c;
     document.querySelectorAll('#colorPick .swatch').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.color === c);
+      const on = b.dataset.color === c;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
     renderDeco();
   }
@@ -272,6 +320,7 @@
   function submitWelcome() {
     const name = $('inName').value.trim().replace(/\s+/g, ' ').slice(0, 10).trim();
     if (!nameKey(name)) { toast('닉네임을 입력해 주세요 🙂'); $('inName').focus(); return; }
+    if (DATA.hasBadWord && DATA.hasBadWord(name)) { toast('닉네임에 쓸 수 없는 말이 있어요. 바르고 고운 말로 지어 주세요 🙏'); $('inName').focus(); return; }
     // 이름을 안 바꾸고 색·꾸미기만 저장하는 건, 이미 그 이름으로 세운 돌탑이 있으면 그대로 돼요
     const cur = Store.getProfile();
     const same = !!cur && nameKey(cur.name) === nameKey(name);
@@ -337,6 +386,7 @@
   function submitWish() {
     const wish = $('inWish').value.trim().replace(/\s+/g, ' ');
     if (!wish) { toast('소원을 한 줄 적어 주세요 ✍️'); $('inWish').focus(); return; }
+    if (DATA.hasBadWord && DATA.hasBadWord(wish)) { toast('소원에 쓸 수 없는 말이 있어요. 바르고 고운 말로 적어 주세요 🙏'); $('inWish').focus(); return; }
     if (wishMode === 'edit') {
       const mine = Store.myTower();
       if (mine) Store.updateWish(mine.id, wishCat, wish);
@@ -346,7 +396,7 @@
       return;
     }
     const check = Campus.canBuildHere();
-    if (!check.ok) { closeLayers(); toast(check.reason); return; }
+    if (!check.ok) { closeLayers(); showBuildHint(check.reason); return; }
     if (!Store.myTower() && nameTaken(Store.getProfile() && Store.getProfile().name, false)) { closeLayers(); askNewName(); return; }
     if (Store.myTower()) { closeLayers(); refreshHud(); toast('돌탑은 한 사람당 1개만 세울 수 있어요 🪨'); return; }
     const p = Campus.getPlayer();
@@ -462,7 +512,7 @@
       },
       onAskGone: function (why, name) {
         $('mHelpAsk').classList.remove('open');
-        if (!anyLayerOpen()) $('backdrop').classList.remove('show');
+        layersClosed();
         toast(why === 'nogo' ? name + '님과 연결하지 못했어요. 다시 요청해 달라고 해 보세요' : name + '님의 도움 요청이 취소됐어요');
       },
       onInviteEnd: function (why, name) {
@@ -512,10 +562,154 @@
       Campus.resume();
       refreshHud();
       if (info && info.helped) return;   // 도와주러 간 거라 내 기록은 그대로예요
+      if (info && info.publish) { startPublish(); return; }   // 결과 화면에서 ‘모두의 캠퍼스에 세우기’
       Campus.highlight(t.id);
       if (info && info.height > 0) toast(info.isRecord ? '🏆 새 최고 기록 ' + info.height + '층 저장!' : '이번 기록 ' + info.height + '층 (최고 ' + Store.getTower(t.id).best + '층)');
       setTimeout(function () { Campus.highlight(null); }, 2500);
     }, net);
+  }
+
+  /* ---- 쌓을 수 없는 자리 (B3·B6) ----
+   *  버튼을 미리 흐리게 하고(campus3d.js onBuildable), 누르면 이유와 함께 "가까운 잔디로 이동" 버튼을 보여 줘요 */
+  let hintTimer = 0;
+  // srv: 근처에 빈자리가 없을 때 옮겨 갈 서버 (있으면 ‘빈자리 많은 서버로’ 버튼을 보여요)
+  function showBuildHint(reason, srv) {
+    const box = $('buildHint');
+    if (!box || !Campus.goToBuildSpot) { toast(reason); return; }
+    $('buildHintText').textContent = reason;
+    if ($('btnBuildServer')) {
+      $('btnBuildServer').hidden = !srv;
+      $('btnBuildServer').dataset.s = srv ? srv.id : '';
+      $('btnBuildSpot').hidden = !!srv;
+    }
+    box.hidden = false;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(hideBuildHint, 7000);
+  }
+  function hideBuildHint() {
+    clearTimeout(hintTimer);
+    if ($('buildHint')) $('buildHint').hidden = true;
+  }
+  function goBuildSpot() {
+    hideBuildHint();
+    const s = Campus.goToBuildSpot();
+    if (s) {
+      toast('🌿 가까운 빈자리로 왔어요 · ' + (Campus.locationOf ? Campus.locationOf(s.x, s.y) : '') + ' — 이제 ‘여기에 돌탑 쌓기’를 눌러요');
+      return;
+    }
+    // 근처에 빈자리가 없으면 → 빈자리가 더 많은 서버를 알려 줘요 (B3)
+    roomierServer().then(function (srv) {
+      if (!srv) { toast('근처에 빈자리가 없어요. 지도를 열어 다른 잔디밭으로 가 볼까요? 🗺️'); return; }
+      showBuildHint('근처에 빈자리가 없어요. ' + srv.name + '에는 빈자리가 ' + freePct(srv) + '% 남아 있어요.', srv);
+    });
+  }
+  // 지금 서버보다 빈자리가 많은 열린 서버 (가장 많은 곳) → 서버 또는 null
+  function roomierServer() {
+    if (!Store.serverStats || Store.myTower()) return Promise.resolve(null);
+    const cur = Store.serverId();
+    return Store.serverStats().then(function (list) {
+      const here = list.find(function (x) { return x.id === cur; });
+      const mine = here && here.free_ratio != null ? Number(here.free_ratio) : 0;
+      const others = list.filter(function (x) { return x.is_open && x.id !== cur && x.free_ratio != null && Number(x.free_ratio) > mine; });
+      others.sort(function (a, b) { return Number(b.free_ratio) - Number(a.free_ratio) || a.id - b.id; });
+      return others[0] || null;
+    }, function () { return null; });
+  }
+  function goBuildServer() {
+    const id = +($('btnBuildServer').dataset.s || 0);
+    hideBuildHint();
+    if (!id) return;
+    moveToServer(id).then(function (ok) {
+      if (ok) toast('🧭 ' + serverNameOf(id) + '(으)로 왔어요 — ‘여기에 돌탑 쌓기’나 ‘가까운 잔디로 이동’을 눌러 보세요');
+    });
+  }
+
+  /* ---- 서버 둘러보기 (B3) ----
+   *  👥 배지를 누르면 서버 목록(사람 수·돌탑 수·빈자리)을 보여 주고, 골라서 옮겨 가 구경할 수 있어요.
+   *  서버마다 지도가 따로라서 옮기면 그 서버의 돌탑과 사람만 보여요. */
+  let serverCache = [];
+  function freePct(s) { return Math.round(Number(s.free_ratio) * 100); }
+  function serverNameOf(id) {
+    const s = serverCache.find(function (x) { return x.id === id; });
+    return s ? s.name : '서버 ' + id;
+  }
+  // 서버 옮기기: 실시간이 켜져 있으면 채널도 같이, 아니면 돌탑 목록만
+  function moveToServer(id) {
+    if (!id || id === Store.serverId()) return Promise.resolve(true);
+    const p = liveOn && Live.switchServer ? Live.switchServer(id) : Promise.resolve(Store.setServer(id) || true);
+    return p.then(function (ok) {
+      refreshHud();
+      updateLiveCount();
+      return ok !== false;
+    });
+  }
+  function openServers() {
+    openLayer('mServers');
+    renderServers();
+  }
+  function renderServers() {
+    const ol = $('srvList');
+    if (!ol) return;
+    if (!ol.children.length) ol.innerHTML = '<li class="srv-meta">불러오는 중…</li>';
+    Store.serverStats().then(function (list) {
+      serverCache = list;
+      multiServer = list.length > 1;
+      const counts = liveOn && Live.serverCounts ? Live.serverCounts() : {};
+      const cur = Store.serverId();
+      const home = Store.homeServer();
+      ol.innerHTML = '';
+      list.forEach(function (sv) {
+        const here = sv.id === cur;
+        const li = document.createElement('li');
+        li.className = (here ? 'here' : '') + (sv.is_open ? '' : ' closed');
+        const nm = document.createElement('span');
+        nm.className = 'srv-name';
+        nm.textContent = sv.name + (here ? ' · 지금 여기' : '') + (home === sv.id ? ' · 📍 내 돌탑' : '');
+        const people = here ? (liveOn && Live.isOnline() ? Live.count() + 1 : 1) : (counts[sv.id] || 0);
+        const meta = document.createElement('span');
+        meta.className = 'srv-meta';
+        meta.textContent = '👥 ' + people + '명' + (sv.towers != null ? ' · 🪨 돌탑 ' + sv.towers + '개' : '') +
+          (sv.free_ratio != null ? ' · 빈자리 ' + freePct(sv) + '%' : '') + (sv.is_open ? '' : ' · 새로 오는 사람은 배정 안 해요');
+        li.appendChild(nm);
+        li.appendChild(meta);
+        if (sv.free_ratio != null) {
+          const bar = document.createElement('span');
+          bar.className = 'srv-free';
+          bar.setAttribute('aria-hidden', 'true');
+          const fill = document.createElement('i');
+          fill.style.width = freePct(sv) + '%';
+          if (Number(sv.free_ratio) < 0.2) fill.className = 'low';
+          bar.appendChild(fill);
+          li.appendChild(bar);
+        }
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn' + (here ? '' : ' primary');
+        b.dataset.s = sv.id;
+        b.disabled = here;
+        b.textContent = here ? '여기 있어요' : '구경 가기';
+        b.setAttribute('aria-label', here ? sv.name + '에 있어요' : sv.name + '(으)로 옮기기');
+        li.appendChild(b);
+        ol.appendChild(li);
+      });
+      $('btnSrvMine').hidden = !(home && home !== cur);
+      $('srvNote').textContent = home && home !== cur
+        ? '내 돌탑은 ' + serverNameOf(home) + '에 있어요. 여기서는 구경만 하고, 내 돌탑 서버로 언제든 돌아갈 수 있어요.'
+        : (list.length > 1 ? '열린 서버가 모두 빈자리 20% 아래가 되면 새 서버가 자동으로 열려요.' : '');
+    });
+  }
+  function pickServer(ev) {
+    const b = ev.target.closest('button[data-s]');
+    if (!b || b.disabled) return;
+    const id = +b.dataset.s;
+    closeLayers();
+    moveToServer(id).then(function (ok) { if (ok) toast('🧭 ' + serverNameOf(id) + '(으)로 왔어요'); });
+  }
+  function onBuildable(ok) {
+    const b = $('btnBuild');
+    b.classList.toggle('dim', ok === false);
+    b.title = ok === false ? '여기는 돌탑을 쌓을 수 없어요. 누르면 가까운 빈자리를 알려 줘요' : '';
+    if (ok) hideBuildHint();
   }
 
   function onBuild() {
@@ -523,7 +717,7 @@
     const mine = Store.myTower();
     if (mine) { restack(mine); return; }
     const check = Campus.canBuildHere();
-    if (!check.ok) { toast(check.reason); return; }
+    if (!check.ok) { showBuildHint(check.reason); return; }
     if (nameTaken(Store.getProfile().name, false)) { askNewName(); return; }
     openWish('create');
   }
@@ -551,6 +745,12 @@
   function goToMine() {
     const mine = Store.myTower();
     if (!mine) { toast('아직 내 돌탑이 없어요. 잔디밭에서 ‘여기에 돌탑 쌓기’를 눌러 보세요!'); return; }
+    // 다른 서버에 있는 내 돌탑이면 그 서버로 먼저 옮겨요 (B3)
+    if (mine.server && mine.server !== Store.serverId()) {
+      closeLayers();
+      moveToServer(mine.server).then(function (ok) { if (ok) goToMine(); });
+      return;
+    }
     closeLayers();
     if (Campus.teleport) Campus.teleport(mine.x, mine.y);
     else Campus.focus(mine.x, mine.y);
@@ -602,8 +802,13 @@
     $('twCat').textContent = cat.emoji + ' ' + cat.label;
     $('twCat').style.background = cat.color;
     $('twMine').hidden = !mine;
-    $('twDemo').hidden = !t.demo;
     $('twName').textContent = t.name + '님의 돌탑';
+    // 기록 공유 (B5): 모두의 캠퍼스에 세운 돌탑만 링크가 있어요
+    if ($('twCard')) $('twCard').hidden = !(window.Share && Share.card);
+    if ($('twShare')) {
+      $('twShare').hidden = !(t.rid && window.Share && Share.tower);
+      $('twShare').textContent = mine ? '📤 내 기록 공유' : '🔗 공유';
+    }
     $('twWish').textContent = '“' + t.wish + '”';
     const place = placeOf(t);
     const me = Campus.getPlayer();
@@ -611,6 +816,7 @@
     $('twHeight').textContent = t.best + '층';
     setGauge($('twGaugeFill'), $('twGaugeLabel'), t.best);
     $('twOwner').hidden = !mine;
+    if ($('btnPublish')) $('btnPublish').hidden = !(mine && Store.needsPublish && Store.needsPublish());
     renderLike(t);
     renderCheers(t);
     $('twTime').textContent = '처음 세운 날 ' + DATA.timeAgo(t.createdAt) + ' · 마지막 기록 ' + DATA.timeAgo(t.updatedAt);
@@ -688,11 +894,83 @@
     });
   }
 
+  // 친구 돌탑 찾기 (B6): 순위 창 위 검색칸 — 닉네임(띄어쓰기·대소문자 무시)이나 소원으로 찾아요
+  function listQuery() { return $('listSearch') ? nameKey($('listSearch').value) : ''; }
+
+  // 다른 서버에서도 찾기 (B3): 서버마다 지도가 따로라 이 서버 목록에 없는 친구는 서버에 물어봐요
+  let remoteQ = '', remoteHits = [], remoteTimer = 0;
+  function searchOtherServers(raw) {
+    clearTimeout(remoteTimer);
+    if (!raw || !Store.searchTowers) { remoteQ = ''; remoteHits = []; return; }
+    if (raw === remoteQ) return;
+    remoteTimer = setTimeout(function () {
+      Store.searchTowers(raw).then(function (hits) {
+        remoteQ = raw;
+        remoteHits = hits || [];
+        if ($('sList').classList.contains('open') && $('listSearch').value.trim() === raw) renderList();
+      });
+    }, 300);
+  }
+  // 다른 서버의 돌탑으로: 그 서버로 옮긴 뒤 목록을 받으면 돌탑 앞으로 가서 창을 열어요(openDeepLink)
+  function goOtherTower(h) {
+    closeLayers();
+    toast('🧭 ' + h.name + '님의 돌탑이 있는 서버 ' + h.server + '(으)로 가요…');
+    deepRid = String(h.rid);
+    deepTries = 0;
+    deepAsked = true;   // 서버는 이미 알아요
+    moveToServer(h.server).then(openDeepLink);
+  }
+
+  function appendOthers(ol, others, hereCount) {
+    const head = document.createElement('li');
+    head.className = 'list-other-head';
+    head.textContent = (hereCount ? '' : '이 서버에는 없어요. ') + '다른 서버에서 찾은 돌탑';
+    ol.appendChild(head);
+    others.forEach(function (h) {
+      const cat = DATA.category(h.cat);
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tower-item';
+      const rank = document.createElement('span');
+      rank.className = 'rank';
+      rank.textContent = cat.emoji;
+      const body = document.createElement('span');
+      body.className = 'body';
+      const nm = document.createElement('b');
+      nm.textContent = h.name;
+      const tag = document.createElement('span');
+      tag.className = 'srv-tag';
+      tag.textContent = '서버 ' + h.server;
+      nm.appendChild(tag);
+      const ws = document.createElement('small');
+      ws.textContent = cat.emoji + ' ' + h.wish;
+      body.appendChild(nm); body.appendChild(ws);
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.innerHTML = '<b></b><small>이동</small>';
+      meta.firstChild.textContent = (h.best || 0) + '층';
+      btn.appendChild(rank); btn.appendChild(body); btn.appendChild(meta);
+      btn.addEventListener('click', function () { goOtherTower(h); });
+      li.appendChild(btn);
+      ol.appendChild(li);
+    });
+  }
+
   function renderList() {
     document.querySelectorAll('#listTabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.sort === listSort); });
     document.querySelectorAll('#listCats .chip-btn').forEach(function (b) { b.classList.toggle('on', b.dataset.cat === listCat); });
     const all = Store.towers();
-    const items = all.filter(function (t) { return listCat === 'all' || t.cat === listCat; });
+    const q = listQuery();
+    const raw = $('listSearch') ? $('listSearch').value.trim() : '';
+    searchOtherServers(q ? raw : '');
+    const cur = Store.serverId();
+    const others = q && raw === remoteQ ? remoteHits.filter(function (h) {
+      return h.server !== cur && !all.some(function (t) { return String(t.rid) === String(h.rid); });
+    }) : [];
+    const items = all.filter(function (t) {
+      return (listCat === 'all' || t.cat === listCat) && (!q || nameKey(t.name).indexOf(q) >= 0 || nameKey(t.wish).indexOf(q) >= 0);
+    });
     items.sort(function (a, b) {
       if (listSort === 'likes') return b.likes - a.likes || b.best - a.best;
       if (listSort === 'recent') return b.updatedAt - a.updatedAt;
@@ -702,13 +980,14 @@
     $('listSummary').textContent = '캠퍼스에 돌탑 ' + all.length + '개 · 소원 기원 완료 ' + done + '개';
     const ol = $('listItems');
     ol.innerHTML = '';
-    if (!items.length) {
+    if (!items.length && !others.length) {
       const li = document.createElement('li');
       li.className = 'empty';
-      li.textContent = '이 카테고리에는 아직 돌탑이 없어요.';
+      li.textContent = q ? '‘' + $('listSearch').value.trim() + '’(으)로 찾은 돌탑이 없어요. 닉네임을 다시 확인해 주세요.' : '이 카테고리에는 아직 돌탑이 없어요.';
       ol.appendChild(li);
       return;
     }
+
     items.forEach(function (t, i) {
       const cat = DATA.category(t.cat);
       const li = document.createElement('li');
@@ -732,12 +1011,15 @@
       meta.lastChild.textContent = '♥ ' + t.likes;
       btn.appendChild(rank); btn.appendChild(body); btn.appendChild(meta);
       btn.addEventListener('click', function () {
-        Campus.focus(t.x, t.y);
+        // 검색으로 찾았으면 그 돌탑 앞으로 바로 이동해요
+        if (q && Campus.teleport) { Campus.teleport(t.x, t.y); toast('📍 ' + t.name + '님의 돌탑 앞으로 왔어요'); }
+        else Campus.focus(t.x, t.y);
         openTower(t.id);
       });
       li.appendChild(btn);
       ol.appendChild(li);
     });
+    if (others.length) appendOthers(ol, others, items.length);
   }
 
   /* ---------------- 내 돌탑 지우기 ---------------- */
@@ -783,8 +1065,8 @@
     if (!hasAccountUi()) { b.hidden = true; return; }
     const a = Store.account();
     b.hidden = false;
-    b.textContent = a.anonymous ? '🔐 기기 연결' : '✅ ' + a.email;
-    b.title = a.anonymous ? '이메일을 연결하면 다른 기기에서도 내 돌탑을 이어서 쌓을 수 있어요' : '이메일 계정으로 로그인돼 있어요';
+    b.textContent = a.anonymous ? '🔐 로그인' : '✅ ' + a.email;
+    b.title = a.anonymous ? '구글이나 이메일로 로그인하면 다른 기기에서도 내 돌탑을 이어서 쌓을 수 있어요' : '이 계정으로 로그인돼 있어요';
   }
 
   function renderAccount() {
@@ -837,6 +1119,13 @@
     if (!$('mAccount') || !$('btnAccount')) return;
     $('btnAccount').addEventListener('click', openAccount);
     $('btnAccClose').addEventListener('click', closeLayers);
+    // 구글 (B1): 이 기기 계정에 연결 / 다른 기기에서 로그인 — 성공하면 구글 화면으로 넘어갔다가 돌아와요
+    if ($('btnAccGoogle')) $('btnAccGoogle').addEventListener('click', function () {
+      accRun(this, function () { return Store.linkGoogle(); }, function () {});
+    });
+    if ($('btnLoginGoogle') && Store.loginGoogle) $('btnLoginGoogle').addEventListener('click', function () {
+      accRun(this, function () { return Store.loginGoogle(); }, function () {});
+    });
     $('btnLinkSend').addEventListener('click', function () {
       const email = $('inLinkEmail').value;
       accRun(this, function () { return Store.linkEmail(email); }, function () {
@@ -868,10 +1157,62 @@
     });
   }
 
+  /* ---------------- 모두의 캠퍼스에 세우기 (B1) ----------------
+   *  돌 쌓기는 로그인 없이 하고, 세울 때만 계정(구글 → 안 되면 이메일 코드)을 한 번 연결해요.
+   *  계정 연결이 끝나면 store.js가 이어서 세우고 알려 줘요(onNotice).
+   * ------------------------------------------------------------ */
+  let pubBusy = false;
+
+  function startPublish() {
+    if (!Store.needsPublish || !Store.needsPublish() || pubBusy) return;
+    Store.logStage(2);   // 방문 단계: 게시 버튼을 눌렀어요
+    pubBusy = true;
+    Store.publishTower().then(function (r) {
+      pubBusy = false;
+      if (r.ok) { onPublished(); return; }
+      if (r.need === 'account') { openLayer('mPublish'); return; }
+      toast(r.error || '세우지 못했어요. 잠시 후 다시 해 주세요');
+    });
+  }
+
+  function onPublished() {
+    closeLayers();
+    refreshHud();
+    const mine = Store.myTower();
+    if (mine) {
+      Campus.highlight(mine.id);
+      setTimeout(function () { if (!currentTowerId) Campus.highlight(null); }, 2500);
+    }
+    toast('🌏 모두의 캠퍼스에 돌탑을 세웠어요!');
+  }
+
+  function bindPublish() {
+    if (!$('mPublish')) return;
+    if ($('btnPublish')) $('btnPublish').addEventListener('click', startPublish);
+    $('btnPubGoogle').addEventListener('click', function () {
+      const btn = this;
+      btn.disabled = true;
+      Store.linkGoogle().then(function (r) {
+        btn.disabled = false;
+        if (!r.ok) toast(r.error);   // 성공하면 구글 화면으로 넘어갔다가 돌아와서 이어서 세워요
+      });
+    });
+    $('btnPubEmail').addEventListener('click', function () {
+      openAccount();
+      toast('이메일을 연결하면 바로 모두의 캠퍼스에 세워져요 ✉️');
+    });
+    $('btnPubLater').addEventListener('click', function () {
+      Store.cancelPublish();
+      closeLayers();
+      toast('돌탑은 이 기기에 그대로 있어요. 내 돌탑을 눌러 언제든 세울 수 있어요');
+    });
+  }
+
   /* ---------------- 실시간 함께 보기 · 말풍선 ---------------- */
   //  3D 화면 + Supabase 연결이 있을 때만 켜져요(2D·오프라인이면 💬 버튼이 안 보여요)
 
   let liveOn = false, unread = 0;
+  let liveServer = null, multiServer = false, visitTotal = null;   // 서버 분리(B3) · 누적 방문자(B2)
 
   // 👥 접속자 수 (나 포함) — 연결되기 전에는 숨겨요
   function updateLiveCount() {
@@ -879,7 +1220,10 @@
     if (!el) return;
     const on = liveOn && Live.isOnline();
     el.hidden = !on;
-    if (on) el.textContent = '👥 ' + (Live.count() + 1) + '명 접속 중';
+    if (!on) return;
+    el.textContent = multiServer && liveServer ? '🧭 ' + liveServer + ' · 👥 ' + (Live.count() + 1) + '명' : '👥 ' + (Live.count() + 1) + '명 접속 중';
+    el.title = (multiServer ? liveServer + '에 함께 접속해 있는 사람 수 (나 포함). 같은 서버 사람끼리 보여요.' : '지금 캠퍼스에 함께 접속해 있는 사람 수 (나 포함)') +
+      (visitTotal ? ' · 지금까지 다녀간 사람(추정) ' + visitTotal.toLocaleString() + '명' : '') + ' · 누르면 서버 목록';
   }
 
   function chatTime(at) {
@@ -913,6 +1257,35 @@
       // Enter 단축키(말풍선 열기)보다 버튼 누르기가 먼저예요
       del.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.stopPropagation(); });
       li.appendChild(del);
+    } else if (Live.mute) {
+      // 다른 사람 말: 🔇 이 사람 말 숨기기(이 기기에서만) · 🚩 신고(관리자에게) (B9)
+      const mute = document.createElement('button');
+      mute.type = 'button';
+      mute.className = 'chat-del';
+      mute.textContent = '🔇';
+      mute.title = '이 사람 말풍선 숨기기';
+      mute.setAttribute('aria-label', e.name + '님 말풍선 숨기기');
+      mute.addEventListener('click', function () {
+        Live.mute(e);
+        toast('🔇 ' + e.name + '님의 말풍선을 숨겼어요 (이 기기에서만, 새로고침하면 풀려요)');
+      });
+      const rep = document.createElement('button');
+      rep.type = 'button';
+      rep.className = 'chat-del';
+      rep.textContent = '🚩';
+      rep.title = '신고하기';
+      rep.setAttribute('aria-label', e.name + '님의 말 신고하기: ' + e.text);
+      rep.addEventListener('click', function () {
+        if (!window.confirm('‘' + e.name + '’님의 말을 관리자에게 신고할까요?\n“' + e.text + '”')) return;
+        Store.report({ name: e.name, peer: e.pid, text: e.text }).then(function (ok) {
+          toast(ok ? '🚩 신고했어요. 관리자가 확인할게요' : '지금은 신고하지 못했어요. 잠시 후 다시 해 주세요');
+        });
+        Live.mute(e);
+      });
+      [mute, rep].forEach(function (b) {
+        b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.stopPropagation(); });
+        li.appendChild(b);
+      });
     }
     return li;
   }
@@ -959,6 +1332,7 @@
       },
       onCount: updateLiveCount,
       onStatus: updateLiveCount,
+      onServer: function (id, name) { liveServer = name; updateLiveCount(); },
       onLog: function (e) {
         if (!$('chatBox').hidden) {
           const ol = $('chatLog');
@@ -973,6 +1347,8 @@
       }
     });
     $('btnChat').hidden = !liveOn;
+    if (liveOn && Store.servers) Store.servers().then(function (l) { multiServer = l.length > 1; updateLiveCount(); });
+    if (liveOn && Store.visitCount) Store.visitCount().then(function (n) { visitTotal = n; updateLiveCount(); });
     updateLiveCount();
     if (!liveOn) return;
     setupCoop();
@@ -1080,6 +1456,25 @@
       $('btnDelTowerOk').addEventListener('click', confirmDeleteTower);
     }
     bindAccount();
+    bindPublish();
+    bindSheetGrab();
+    if ($('twShare')) $('twShare').addEventListener('click', shareCurrentTower);
+    if ($('twCard')) $('twCard').addEventListener('click', function () {
+      const t = currentTowerId && Store.getTower(currentTowerId);
+      if (!t || !window.Share) return;
+      closeLayers();   // 카드 보기 창은 돌탑 창 밖에 있어요
+      Share.card(t);
+    });
+    if ($('listSearch')) $('listSearch').addEventListener('input', renderList);
+    if ($('btnBuildSpot')) $('btnBuildSpot').addEventListener('click', goBuildSpot);
+    if ($('btnBuildHintX')) $('btnBuildHintX').addEventListener('click', hideBuildHint);
+    if ($('btnBuildServer')) $('btnBuildServer').addEventListener('click', goBuildServer);
+    if ($('mServers')) {
+      $('liveCount').addEventListener('click', openServers);
+      $('srvList').addEventListener('click', pickServer);
+      $('btnSrvClose').addEventListener('click', closeLayers);
+      $('btnSrvMine').addEventListener('click', goToMine);
+    }
 
     document.querySelectorAll('#listTabs button').forEach(function (b) {
       b.addEventListener('click', function () { listSort = b.dataset.sort; renderList(); });
@@ -1119,6 +1514,7 @@
     Campus.init($('campus'), {
       onTowerTap: openTower,
       onLocation: function (name) { $('locLabel').textContent = name; },
+      onBuildable: onBuildable,
       blockKeys: anyLayerOpen
     });
 
@@ -1135,13 +1531,95 @@
       if ($('mAccount') && $('mAccount').classList.contains('open')) renderAccount();
       // 열어 둔 돌탑이 사라졌으면(지움·계정 바뀜) 창을 닫아요
       if (currentTowerId && !Store.getTower(currentTowerId)) closeLayers();
+      // 좋아요 숫자가 서버에서 바뀌었으면 열어 둔 창도 새로 (B6)
+      else if (currentTowerId && $('sTower').classList.contains('open')) renderLike(Store.getTower(currentTowerId));
+      if ($('sList').classList.contains('open') && !$('sList').contains(document.activeElement)) renderList();
+      openDeepLink();
+      // 내 돌탑이 바뀌었으면(게시·새 기록·소원 수정·테마) 링크 미리보기 카드도 새로 올려요 (B5)
+      if (window.Share && Share.refreshCard) Share.refreshCard();
     });
     if (Store.onNotice) Store.onNotice(toast);
     renderAccountChip();
-setupLive();
-setupUIFold();
-if (prof.created) openWelcome();
-requestAnimationFrame(updateMyArrow);
+    setupLive();
+    setupUIFold();
+    if (prof.created) openWelcome();
+    requestAnimationFrame(updateMyArrow);
+    openDeepLink();
+  }
+
+  /* ---------------- 공유 링크로 들어왔을 때 (B5) ----------------
+   *  /t/<돌탑 번호> 링크(api/t.js)는 /?t=<번호>로 넘어와요 → 돌탑 목록을 받으면 그 돌탑 앞으로 가서 창을 열어요 */
+  let deepRid = (function () {
+    try { return (new URLSearchParams(location.search).get('t') || '').replace(/[^0-9]/g, '').slice(0, 18); } catch (e) { return ''; }
+  })();
+  let deepTries = 0, deepAsked = false, deepWait = false;
+
+  function openDeepLink() {
+    if (!deepRid || !Campus.teleport) return;
+    const t = Store.towers().find(function (x) { return String(x.rid) === deepRid; });
+    if (!t) {
+      const online = Store.onlineStatus && Store.onlineStatus() === 'online';
+      // 다른 서버의 돌탑이면 그 서버로 옮겨 가요 (B3 — 처음 서버를 고를 때 못 맞췄을 때)
+      if (online && !deepAsked && Store.towerServer) {
+        deepAsked = true;
+        deepWait = true;
+        const rid = deepRid;
+        Store.towerServer(rid).then(function (sid) {
+          deepWait = false;
+          if (rid !== deepRid) return;
+          if (sid && sid !== Store.serverId()) { deepTries = 0; moveToServer(sid); }
+        });
+        return;
+      }
+      if (deepWait) return;
+      // 목록을 두 번 받았는데도 없으면(지워진 돌탑) 그만 찾아요
+      if (++deepTries > 2 && online) { deepRid = ''; toast('찾는 돌탑이 지금은 없어요. 캠퍼스를 둘러보세요 🌿'); }
+      return;
+    }
+    deepRid = '';
+    try {
+      const q = new URLSearchParams(location.search);
+      q.delete('t');
+      const s = q.toString();
+      history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash);
+    } catch (e) { /* 무시 */ }
+    if ($('mWelcome').classList.contains('open') && !welcomeFirst) closeLayers();
+    Campus.teleport(t.x, t.y);
+    if (!$('mWelcome').classList.contains('open')) openTower(t.id);
+    else Campus.highlight(t.id);
+  }
+
+  function shareCurrentTower() {
+    const t = currentTowerId && Store.getTower(currentTowerId);
+    if (!t || !t.rid || !window.Share) return;
+    Share.tower(t, Store.isMine(t.id));
+  }
+
+  /* ---------------- 순위 창 손잡이: 끌어내려 닫기 (B6) ---------------- */
+  function bindSheetGrab() {
+    document.querySelectorAll('.sheet .sheet-grab').forEach(function (g) {
+      const sheet = g.closest('.sheet');
+      let y0 = null, dy = 0;
+      g.addEventListener('pointerdown', function (e) {
+        y0 = e.clientY; dy = 0;
+        try { g.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+        sheet.style.transition = 'none';
+      });
+      g.addEventListener('pointermove', function (e) {
+        if (y0 == null) return;
+        dy = Math.max(0, e.clientY - y0);
+        sheet.style.transform = 'translateY(' + dy + 'px)';
+      });
+      function end() {
+        if (y0 == null) return;
+        y0 = null;
+        sheet.style.transition = '';
+        sheet.style.transform = '';
+        if (dy > 70) closeLayers();
+      }
+      g.addEventListener('pointerup', end);
+      g.addEventListener('pointercancel', end);
+    });
   }
 
   window.App = { toast: toast };

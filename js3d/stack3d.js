@@ -8,7 +8,7 @@
  *  난이도: 높을수록 빨라지고, 4층부터 바람, 12층부터 손떨림.
  * ========================================================= */
 import * as THREE from 'three';
-import { makeStone, noise } from './actors.js?v=2026112502';
+import { makeStone, noise } from './actors.js?v=2026120301';
 import { TONES, validTone, paintStone } from './tones.js';
 import Bgm from './bgm.js';
 import * as TX from './textures.js?v=2026112206';
@@ -35,6 +35,7 @@ let vw = 0, vh = 0, bottomPad = 160, topPad = 80;
 const view = { y: 1, dist: 10 };
 
 let tower = null, onClose = null;
+let wantPublish = false;   // 결과 화면에서 ‘모두의 캠퍼스에 세우기’를 눌렀어요 (B1)
 /* 친구와 번갈아 쌓기 (coop.js) — 혼자 쌓을 땐 null
  *  { host 돌탑 주인인지, name 상대 이름, send, leave, round 몇 번째 판,
  *    remote 지금 돌이 상대 돌인지, A 상대 화면의 좌우 폭, pend 상대 돌의 착지 정보,
@@ -249,6 +250,7 @@ function land() {
   const prevH = height();
   const s = { type: mover.type, x: mover.x, yb: mover.yb, seed: mover.seed, mesh: mover.mesh };
   stack.push(s);
+  if (!coop || coop.host) Store.logStage(1);   // 방문 단계: 첫 돌을 놓았어요 (B2)
   stackGroup.add(s.mesh);
   place(s.mesh, s.x, s.yb - s.type.h / 2);
   const offset = Math.abs(mover.x - top.x);
@@ -343,6 +345,8 @@ function showResult(reason) {
   el.rsNote.textContent = note;
   el.rsDecorate.hidden = guest || stack.length + debris.length < 2; // 꾸밀 돌이 있을 때만 (주인만)
   el.rsRetry.hidden = guest;
+  // 아직 이 기기에만 있는 돌탑이면 ‘모두의 캠퍼스에 세우기’ (B1)
+  if (el.rsPublish) el.rsPublish.hidden = guest || !Store.needsPublish();
   el.result.hidden = false;
   el.skBest.textContent = res.best;
   if (mover) { disposeMesh(mover.mesh); mover = null; }
@@ -974,6 +978,8 @@ function close() {
     info = { height: height(), isRecord: r.isRecord };
     recorded = true;
   }
+  info.publish = wantPublish;
+  wantPublish = false;
   const co = coop;
   coop = null;
   if (co) co.leave();
@@ -1013,7 +1019,7 @@ function init() {
     wish: $('skWish'), tip: $('skTip'), result: $('skResult'), turn: $('skTurn'),
     rsEmoji: $('rsEmoji'), rsTitle: $('rsTitle'), rsHeight: $('rsHeight'), rsBest: $('rsBest'), rsRecord: $('rsRecord'),
     rsGaugeFill: $('rsGaugeFill'), rsGaugeLabel: $('rsGaugeLabel'), rsNote: $('rsNote'), rsRetry: $('rsRetry'), rsExit: $('rsExit'),
-    rsDecorate: $('rsDecorate'), decor: $('skDecor'), tones: $('skTones')
+    rsDecorate: $('rsDecorate'), decor: $('skDecor'), tones: $('skTones'), rsPublish: $('rsPublish')
   };
   const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 700;
   renderer = new THREE.WebGLRenderer({ canvas: el.canvas, antialias: true, powerPreference: 'high-performance' });
@@ -1043,6 +1049,7 @@ function init() {
   el.rsRetry.addEventListener('click', retry);
   el.rsExit.addEventListener('click', close);
   el.rsDecorate.addEventListener('click', openDecor);
+  if (el.rsPublish) el.rsPublish.addEventListener('click', function () { wantPublish = true; close(); });
   $('skDecorDone').addEventListener('click', closeDecor);
   el.tones.addEventListener('click', function (e) {
     const b = e.target.closest('.tone-btn');

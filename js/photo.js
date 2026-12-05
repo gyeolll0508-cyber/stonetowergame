@@ -11,7 +11,7 @@
 
   const $ = function (id) { return document.getElementById(id); };
   let btn, overlay, img, saveBtn, shareBtn, closeBtn, flash;
-  let lastBlob = null, lastUrl = '', lastName = '';
+  let lastBlob = null, lastUrl = '', lastName = '', lastTower = null;
 
   /* ---------------- 화면 만들기 ---------------- */
 
@@ -104,6 +104,7 @@
       lastBlob = blob;
       lastUrl = URL.createObjectURL(blob);
       lastName = fileName();
+      lastTower = null;
       img.src = lastUrl;
       shareBtn.hidden = !canShareFile(blob);
       openView();
@@ -237,7 +238,7 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    toast('📸 인증샷을 저장했어요!');
+    toast(lastTower ? '🖼 돌탑 카드를 저장했어요! 인스타 스토리에 올려 보세요' : '📸 인증샷을 저장했어요!');
   }
 
   function canShareFile(blob) {
@@ -250,9 +251,243 @@
   function share() {
     if (!lastBlob) return;
     const f = new File([lastBlob], lastName, { type: 'image/png' });
-    navigator.share({ files: [f], title: '돌탑 인증샷', text: '사이버 돌탑에서 찍은 인증샷 🪨' })
+    // 모두의 캠퍼스에 세운 내 돌탑이 있으면 링크도 함께 (B5) — 받은 사람이 누르면 그 돌탑 앞으로 가요
+    //  돌탑 카드를 공유할 때는 그 돌탑 링크
+    const mine = window.Store && Store.myTower && Store.myTower();
+    const t = lastTower || mine;
+    const link = t && t.rid ? ' ' + towerUrl(t) : '';
+    navigator.share({ files: [f], title: lastTower ? '돌탑 카드' : '돌탑 인증샷', text: (lastTower ? lastTower.name + '님의 돌탑 🪨' : '사이버 돌탑에서 찍은 인증샷 🪨') + link })
       .catch(function () { /* 취소 */ });
   }
+
+  /* ---------------- 기록 공유 (B5) ----------------
+   *  돌탑마다 주소 /t/<돌탑 번호> — Vercel 함수(api/t.js)가 미리보기 카드(Open Graph)를 만들고 게임으로 넘겨요.
+   *  휴대폰은 공유 시트(카카오톡·인스타 DM 등), PC는 링크 복사로 대신해요.
+   * ------------------------------------------------ */
+  function towerUrl(t) {
+    const local = location.protocol === 'file:' || /^(localhost|127\.|\[::1\])/.test(location.hostname);
+    // 로컬에서는 /t/ 함수가 없어서 ?t= 주소로 바로 열어요
+    return local ? location.origin + location.pathname + '?t=' + t.rid : location.origin + '/t/' + t.rid;
+  }
+
+  function copyText(s) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(s);
+    return new Promise(function (resolve, reject) {
+      const ta = document.createElement('textarea');
+      ta.value = s;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('copy'));
+    });
+  }
+
+  function shareTower(t, mine) {
+    if (!t || !t.rid) return;
+    if (mine) refreshCard();   // 링크 미리보기 카드도 최신으로 (기다리지 않아요 — 공유 시트는 누른 순간에 열어야 해요)
+    const url = towerUrl(t);
+    const title = t.name + '님의 돌탑 ' + t.best + '층';
+    const text = mine ? '충북대 사이버 돌탑에 내 소원을 쌓았어요 🪨 “' + t.wish + '” 나도 쌓으러 가기 →'
+      : t.name + '님의 소원 “' + t.wish + '” 함께 응원해 주세요 🪨';
+    const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (navigator.share && touch) {
+      navigator.share({ title: title, text: text, url: url }).catch(function () { /* 취소 */ });
+      return;
+    }
+    copyText(url).then(function () {
+      toast('🔗 링크를 복사했어요! 카카오톡·DM에 붙여 넣어 보세요');
+    }, function () {
+      window.prompt('이 링크를 복사해 주세요', url);
+    });
+  }
+
+  /* ---------------- 돌탑 카드 이미지 (B5) ----------------
+   *  - 세로 카드 1080×1920: 인스타 스토리·저장용 (돌탑 창의 🖼 카드)
+   *  - 가로 카드 1200×630 : 링크 미리보기(og:image)용 — 내 돌탑만, 공개 저장소에 올려요(Store.uploadCard)
+   *  캠퍼스 화면을 찍지 않고 돌탑 정보로 그려서, 어디에 서 있든 같은 카드가 나와요.
+   * ------------------------------------------------ */
+  const TONE_COLORS = {   // js3d/tones.js와 같은 색
+    pastel: ['#f6c1cf', '#bfe3f7', '#d9c8f0', '#bfeedd', '#fde7b0', '#f7d0b5'],
+    rainbow: ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7', '#5c7cfa', '#b197fc']
+  };
+  const NATURAL = ['#a39787', '#8f877d', '#b8ad9c', '#9a8f80', '#c4b9a7', '#857c71'];
+  const CARD_STONES = 14;   // 카드에 그리는 돌은 많아야 14개 (높이는 숫자로 보여 줘요)
+
+  function shade(hex, k) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = function (v) { return Math.max(0, Math.min(255, Math.round(v * k))); };
+    return 'rgb(' + f(n >> 16) + ',' + f((n >> 8) & 255) + ',' + f(n & 255) + ')';
+  }
+
+  // 아래(baseY)부터 위로 돌을 쌓아요. 돌 색은 3D와 같은 규칙(층 번호로 테마 색)
+  function drawStones(g, cx, baseY, maxW, maxH, t) {
+    const floors = Math.min(CARD_STONES, Math.max(0, t.best | 0));
+    const n = floors + 1;   // 받침돌 포함
+    const sh = Math.min(maxW * 0.3, maxH / n);
+    const pal = TONE_COLORS[t.tone];
+    let y = baseY;
+    // 그림자
+    g.fillStyle = 'rgba(40, 60, 30, .18)';
+    g.beginPath(); g.ellipse(cx, baseY + sh * 0.05, maxW * 0.62, sh * 0.32, 0, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < n; i++) {
+      const w = maxW * (1 - i * 0.6 / Math.max(n, 6)) * (i % 2 ? 0.94 : 1);
+      const h = sh * (i % 3 === 1 ? 0.92 : 1);
+      const x = cx + (i % 2 ? 1 : -1) * maxW * 0.03 * (i % 3);
+      const col = pal && i > 0 ? pal[(i - 1) % pal.length] : NATURAL[i % NATURAL.length];
+      const cy = y - h / 2;
+      g.fillStyle = col;
+      g.strokeStyle = shade(col.charAt(0) === '#' ? col : '#999999', 0.62);
+      g.lineWidth = Math.max(2, sh * 0.06);
+      g.beginPath(); g.ellipse(x, cy, w / 2, h / 2, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      // 윗면 빛
+      g.fillStyle = 'rgba(255,255,255,.28)';
+      g.beginPath(); g.ellipse(x - w * 0.1, cy - h * 0.18, w * 0.3, h * 0.16, 0, 0, Math.PI * 2); g.fill();
+      y -= h * 0.82;
+    }
+    return y;
+  }
+
+  function wrapLines(g, text, maxW, maxLines) {
+    const chars = Array.from(String(text || ''));
+    const lines = [];
+    let cur = '';
+    chars.forEach(function (c) {
+      if (g.measureText(cur + c).width > maxW && cur) { lines.push(cur); cur = c.trim() ? c : ''; } else cur += c;
+    });
+    if (cur) lines.push(cur);
+    if (lines.length > maxLines) {
+      lines.length = maxLines;
+      let last = lines[maxLines - 1];
+      while (last && g.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+      lines[maxLines - 1] = last + '…';
+    }
+    return lines;
+  }
+
+  function towerCard(t, W, H) {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const tall = H > W;
+    // 하늘 → 잔디
+    const sky = g.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#bfe3f7');
+    sky.addColorStop(0.55, '#fdf6e3');
+    sky.addColorStop(0.56, '#cfe8b4');
+    sky.addColorStop(1, '#a9d48c');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, W, H);
+
+    const cat = window.DATA && DATA.category ? DATA.category(t.cat) : { emoji: '✨', label: '' };
+    const name = (t.name || '익명');
+    const wish = '“' + (t.wish || '') + '”';
+    const host = location.host || 'stonetower';
+    const font = '"Jua", "Gowun Dodum", sans-serif';
+    const body = '"Gowun Dodum", sans-serif';
+    g.textBaseline = 'middle';
+
+    if (tall) {
+      // 위: 글 · 아래: 돌탑
+      g.textAlign = 'center';
+      g.fillStyle = '#3d3229';
+      g.font = '56px ' + body;
+      g.fillText(cat.emoji + ' ' + cat.label, W / 2, 190);
+      g.font = '96px ' + font;
+      fitText(g, name + '님의 돌탑', W / 2, 320, W - 120, 96);
+      g.font = '220px ' + font;
+      g.fillStyle = '#e8892b';
+      g.fillText((t.best | 0) + '층', W / 2, 530);
+      g.fillStyle = '#3d3229';
+      g.font = '60px ' + body;
+      wrapLines(g, wish, W - 180, 3).forEach(function (ln, i) { g.fillText(ln, W / 2, 720 + i * 84); });
+      drawStones(g, W / 2, H - 260, 420, 760, t);
+      g.font = '46px ' + font;
+      g.fillStyle = '#2f4a22';
+      g.fillText('🪨 사이버 돌탑 쌓기 · 충북대', W / 2, H - 150);
+      g.font = '38px ' + body;
+      g.fillText(host, W / 2, H - 90);
+    } else {
+      // 왼쪽: 돌탑 · 오른쪽: 글
+      drawStones(g, W * 0.24, H - 70, 300, H - 130, t);
+      const x0 = W * 0.46, mw = W - x0 - 60;
+      g.textAlign = 'left';
+      g.fillStyle = '#3d3229';
+      g.font = '40px ' + body;
+      g.fillText(cat.emoji + ' ' + cat.label, x0, 92);
+      g.font = '72px ' + font;
+      fitText(g, name + '님의 돌탑', x0, 180, mw, 72);
+      g.font = '150px ' + font;
+      g.fillStyle = '#e8892b';
+      g.fillText((t.best | 0) + '층', x0, 310);
+      g.fillStyle = '#3d3229';
+      g.font = '44px ' + body;
+      wrapLines(g, wish, mw, 2).forEach(function (ln, i) { g.fillText(ln, x0, 430 + i * 60); });
+      g.font = '34px ' + font;
+      g.fillStyle = '#2f4a22';
+      g.fillText('🪨 사이버 돌탑 쌓기 · ' + host, x0, H - 52);
+    }
+    return c;
+  }
+
+  function cardName(t) {
+    return '돌탑카드_' + String(t.name || '익명').replace(/[\\/:*?"<>|\s]+/g, '') + '_' + (t.best | 0) + '층.png';
+  }
+
+  // 세로 카드 보기 (저장·공유는 인증샷 창과 같아요)
+  function showCard(t) {
+    if (!t) return;
+    let out;
+    try { out = towerCard(t, 1080, 1920); } catch (err) {
+      console.warn('[카드]', err);
+      toast('카드를 만들지 못했어요 😢');
+      return;
+    }
+    out.toBlob(function (blob) {
+      if (!blob) { toast('카드를 만들지 못했어요 😢'); return; }
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+      lastBlob = blob;
+      lastUrl = URL.createObjectURL(blob);
+      lastName = cardName(t);
+      lastTower = t;
+      img.src = lastUrl;
+      shareBtn.hidden = !canShareFile(blob);
+      openView();
+    }, 'image/png');
+  }
+
+  // 내 돌탑 링크 미리보기 카드(1200×630)를 올려요 — 바뀐 게 없으면 다시 올리지 않아요
+  //  돌탑 목록이 바뀔 때마다 불려도 괜찮아요: 내용이 같으면 그냥 끝나고, 올리는 중이거나
+  //  얼마 전에 실패했으면(저장소 SQL 전 등) 10분 동안은 다시 시도하지 않아요
+  const CARD_SIG = 'cbnu-card-sig';
+  let cardBusy = false, cardFailAt = 0;
+  function refreshCard() {
+    const t = window.Store && Store.myTower && Store.myTower();
+    if (!t || !t.rid || t.pending || t.dirty || !Store.uploadCard) return Promise.resolve(false);
+    const sig = [t.rid, t.name, t.wish, t.best, t.cat, t.tone || 'natural'].join('|');
+    let old = '';
+    try { old = window.localStorage.getItem(CARD_SIG) || ''; } catch (e) { /* 무시 */ }
+    if (old === sig) return Promise.resolve(true);
+    if (cardBusy || Date.now() - cardFailAt < 600000) return Promise.resolve(false);
+    cardBusy = true;
+    return new Promise(function (resolve) {
+      let c;
+      try { c = towerCard(t, 1200, 630); } catch (err) { cardBusy = false; cardFailAt = Date.now(); resolve(false); return; }
+      c.toBlob(function (blob) {
+        if (!blob) { cardBusy = false; cardFailAt = Date.now(); resolve(false); return; }
+        Store.uploadCard(blob).then(function (r) {
+          cardBusy = false;
+          if (r && r.ok) { try { window.localStorage.setItem(CARD_SIG, sig); } catch (e) { /* 무시 */ } }
+          else cardFailAt = Date.now();
+          resolve(!!(r && r.ok));
+        });
+      }, 'image/png');
+    });
+  }
+
+  window.Share = { tower: shareTower, url: towerUrl, card: showCard, refreshCard: refreshCard, drawCard: towerCard };
 
   function toast(msg) { if (window.App && App.toast) App.toast(msg); }
 
