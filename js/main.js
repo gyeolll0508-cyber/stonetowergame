@@ -635,16 +635,16 @@
     return s ? s.name : '서버 ' + id;
   }
   // 서버 옮기기: 실시간이 켜져 있으면 채널도 같이, 아니면 돌탑 목록만
-  // 처음 입장 창의 서버 고르기 — 아직 돌탑이 없을 때만 보여요
+  // 프로필 창의 서버 고르기 — 아직 돌탑이 없을 때만 보여요 (돌탑을 세우면 그 서버가 내 서버)
   function renderSrvPick() {
     const box = $('welcomeSrv');
     if (!box) return;
     box.hidden = true;
-    if (!welcomeFirst || Store.myTower() || !Store.serverStats) return;
+    if (Store.myTower() || !Store.serverStats) return;
     Store.serverStats().then(function (list) {
       const cur = Store.serverId();
       const open = (list || []).filter(function (sv) { return sv.is_open || sv.id === cur; });
-      if (open.length < 2 || !welcomeFirst) return;
+      if (open.length < 2 || Store.myTower()) return;
       const pick = $('srvPick');
       pick.innerHTML = '';
       open.forEach(function (sv) {
