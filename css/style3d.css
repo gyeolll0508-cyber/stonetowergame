@@ -170,8 +170,6 @@ body.stacking .chatbox, body.stacking #btnChat { display: none; }
 .srv-list .srv-free i { display: block; height: 100%; background: var(--ok); }
 .srv-list .srv-free i.low { background: var(--warn); }
 .srv-list .btn { grid-column: 2; grid-row: 1 / span 3; min-height: 40px; padding: 0 12px; font-size: 14px; }
-.srv-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
-.srv-note:empty { display: none; }
 
 /* 순위 창: 다른 서버에서 찾은 돌탑 (B3·B6) */
 .list-other-head { margin: 10px 4px 4px; font-size: 13px; color: var(--muted); font-weight: 700; }
@@ -848,6 +846,12 @@ body.stacking .photo-btn, body.photo-open .photo-btn { display: none; }
 }
 
 /* 개인정보 한 줄 (B1) */
+/* 계정 창: 안내 글은 아래 칸들과 같이 왼쪽 정렬, 구글 버튼에는 구글 로고 */
+#mAccount .sub { text-align: left; }
+#mAccount, #mPublish { word-break: keep-all; overflow-wrap: anywhere; }   /* 한글이 낱말 중간에서 끊기지 않게 */
+.acc-box > .btn, .acc-box > .acc-input { display: flex; width: 100%; margin: 8px 0 0; }
+.acc-box > p + .btn { margin-top: 4px; }
+.g-logo { width: 18px; height: 18px; flex: none; margin-right: 4px; padding: 2px; border-radius: 50%; background: #fff; box-sizing: content-box; }
 .privacy-note { margin: 10px 0 6px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 
 /* 도움말: 핵심 3단계 + 접은 자세한 설명 (B6), 휴대폰/PC 설명 나눠 보이기 */
@@ -865,3 +869,31 @@ body.stacking .photo-btn, body.photo-open .photo-btn { display: none; }
 /* 관리자 패널: 탭 7개는 2줄, 서버·지운 돌탑 표 (B4) */
 .admin-panel .ad-gap, .admin-panel .ad-cap { width: 64px; padding: 2px 4px; font: inherit; text-align: right; }
 .admin-panel .ad-srv-open, .admin-panel .ad-restore { padding: 2px 8px; font-size: 12px; min-height: 0; }
+
+/* 처음 입장 창: 서버 고르기 */
+.srv-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.srv-chip {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  min-width: 84px; padding: 6px 12px; border: 2px solid var(--line); border-radius: 12px;
+  background: #fff; font-family: inherit; color: inherit; cursor: pointer;
+}
+.srv-chip b { font-size: 14px; }
+.srv-chip small { font-size: 11px; color: var(--muted); }
+.srv-chip.on { background: #ffe2a8; border-color: #e0952f; box-shadow: 0 0 0 3px rgba(255, 184, 77, .35); }
+
+/* 처음 입장 창: 입장 버튼은 늘 아래에 보이게 (내용이 길면 위쪽만 스크롤) */
+#mWelcome { padding-bottom: 0; }
+#mWelcome .modal-hero { font-size: 30px; }
+#mWelcome h2 { margin-bottom: 4px; }
+#mWelcome .sub { margin-bottom: 6px; font-size: 14px; }
+#mWelcome .field { margin: 8px 0; }
+#mWelcome .modal-foot {
+  position: sticky; bottom: 0; z-index: 1;
+  margin: 0 -20px; padding: 10px 20px 16px;
+  background: var(--paper); border-top: 2px dashed #e5d8c4;
+}
+@media (min-width: 700px) {
+  #mWelcome .deco { margin-top: 8px; margin-bottom: 8px; padding-top: 8px; }
+  #mWelcome .deco-preview { height: 118px; }
+}
+

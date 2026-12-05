@@ -266,6 +266,7 @@
     $('btnStart').textContent = welcomeFirst ? '이 이름으로 입장하기' : '저장하기';
     openLayer('mWelcome');
     pickColor(p ? p.color : DATA.COLORS[Math.floor(Math.random() * DATA.COLORS.length)]);   // 창이 열린 뒤 그려야 크기가 맞아요
+    renderSrvPick();
     setTimeout(function () { $('inName').focus(); }, 100);
   }
 
@@ -600,7 +601,7 @@
     // 근처에 빈자리가 없으면 → 빈자리가 더 많은 서버를 알려 줘요 (B3)
     roomierServer().then(function (srv) {
       if (!srv) { toast('근처에 빈자리가 없어요. 지도를 열어 다른 잔디밭으로 가 볼까요? 🗺️'); return; }
-      showBuildHint('근처에 빈자리가 없어요. ' + srv.name + '에는 빈자리가 ' + freePct(srv) + '% 남아 있어요.', srv);
+      showBuildHint('근처에 빈자리가 없어요', srv);
     });
   }
   // 지금 서버보다 빈자리가 많은 열린 서버 (가장 많은 곳) → 서버 또는 null
@@ -620,7 +621,7 @@
     hideBuildHint();
     if (!id) return;
     moveToServer(id).then(function (ok) {
-      if (ok) toast('🧭 ' + serverNameOf(id) + '(으)로 왔어요 — ‘여기에 돌탑 쌓기’나 ‘가까운 잔디로 이동’을 눌러 보세요');
+      if (ok) toast(serverNameOf(id) + '(으)로 이동했어요');
     });
   }
 
@@ -634,6 +635,56 @@
     return s ? s.name : '서버 ' + id;
   }
   // 서버 옮기기: 실시간이 켜져 있으면 채널도 같이, 아니면 돌탑 목록만
+  // 처음 입장 창의 서버 고르기 — 아직 돌탑이 없을 때만 보여요
+  function renderSrvPick() {
+    const box = $('welcomeSrv');
+    if (!box) return;
+    box.hidden = true;
+    if (!welcomeFirst || Store.myTower() || !Store.serverStats) return;
+    Store.serverStats().then(function (list) {
+      const cur = Store.serverId();
+      const open = (list || []).filter(function (sv) { return sv.is_open || sv.id === cur; });
+      if (open.length < 2 || !welcomeFirst) return;
+      const pick = $('srvPick');
+      pick.innerHTML = '';
+      open.forEach(function (sv) {
+        const here = sv.id === cur;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'srv-chip' + (here ? ' on' : '');
+        b.dataset.s = sv.id;
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', here ? 'true' : 'false');
+        b.innerHTML = '<b></b><small></small>';
+        b.firstChild.textContent = sv.name;
+        pick.appendChild(b);
+      });
+      box.hidden = false;
+      srvPickCounts();
+    });
+  }
+  // 서버별 접속자 수만 다시 써요 (접속자 정보가 늦게 오거나 바뀔 때)
+  function srvPickCounts() {
+    const pick = $('srvPick');
+    if (!pick || $('welcomeSrv').hidden) return;
+    const counts = liveOn && Live.serverCounts ? Live.serverCounts() : {};
+    const cur = Store.serverId();
+    pick.querySelectorAll('.srv-chip').forEach(function (b) {
+      const id = +b.dataset.s;
+      const people = id === cur ? (liveOn && Live.isOnline() ? Live.count() + 1 : 1) : (counts[id] || 0);
+      b.lastChild.textContent = '👥 ' + people + '명';
+    });
+  }
+  function onSrvPick(ev) {
+    const b = ev.target.closest('button[data-s]');
+    if (!b || b.classList.contains('on')) return;
+    $('srvPick').querySelectorAll('.srv-chip').forEach(function (c) {
+      const on = c === b;
+      c.classList.toggle('on', on);
+      c.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    moveToServer(+b.dataset.s).then(renderSrvPick);
+  }
   function moveToServer(id) {
     if (!id || id === Store.serverId()) return Promise.resolve(true);
     const p = liveOn && Live.switchServer ? Live.switchServer(id) : Promise.resolve(Store.setServer(id) || true);
@@ -669,7 +720,7 @@
         const meta = document.createElement('span');
         meta.className = 'srv-meta';
         meta.textContent = '👥 ' + people + '명' + (sv.towers != null ? ' · 🪨 돌탑 ' + sv.towers + '개' : '') +
-          (sv.free_ratio != null ? ' · 빈자리 ' + freePct(sv) + '%' : '') + (sv.is_open ? '' : ' · 새로 오는 사람은 배정 안 해요');
+          (sv.free_ratio != null ? ' · 빈자리 ' + freePct(sv) + '%' : '') + (sv.is_open ? '' : ' · 닫힘');
         li.appendChild(nm);
         li.appendChild(meta);
         if (sv.free_ratio != null) {
@@ -693,9 +744,6 @@
         ol.appendChild(li);
       });
       $('btnSrvMine').hidden = !(home && home !== cur);
-      $('srvNote').textContent = home && home !== cur
-        ? '내 돌탑은 ' + serverNameOf(home) + '에 있어요. 여기서는 구경만 하고, 내 돌탑 서버로 언제든 돌아갈 수 있어요.'
-        : (list.length > 1 ? '열린 서버가 모두 빈자리 20% 아래가 되면 새 서버가 자동으로 열려요.' : '');
     });
   }
   function pickServer(ev) {
@@ -703,7 +751,7 @@
     if (!b || b.disabled) return;
     const id = +b.dataset.s;
     closeLayers();
-    moveToServer(id).then(function (ok) { if (ok) toast('🧭 ' + serverNameOf(id) + '(으)로 왔어요'); });
+    moveToServer(id).then(function (ok) { if (ok) toast(serverNameOf(id) + '(으)로 이동했어요'); });
   }
   function onBuildable(ok) {
     const b = $('btnBuild');
@@ -914,17 +962,17 @@
   // 다른 서버의 돌탑으로: 그 서버로 옮긴 뒤 목록을 받으면 돌탑 앞으로 가서 창을 열어요(openDeepLink)
   function goOtherTower(h) {
     closeLayers();
-    toast('🧭 ' + h.name + '님의 돌탑이 있는 서버 ' + h.server + '(으)로 가요…');
+    toast('서버 ' + h.server + '(으)로 이동해요');
     deepRid = String(h.rid);
     deepTries = 0;
     deepAsked = true;   // 서버는 이미 알아요
     moveToServer(h.server).then(openDeepLink);
   }
 
-  function appendOthers(ol, others, hereCount) {
+  function appendOthers(ol, others) {
     const head = document.createElement('li');
     head.className = 'list-other-head';
-    head.textContent = (hereCount ? '' : '이 서버에는 없어요. ') + '다른 서버에서 찾은 돌탑';
+    head.textContent = '다른 서버';
     ol.appendChild(head);
     others.forEach(function (h) {
       const cat = DATA.category(h.cat);
@@ -1019,7 +1067,7 @@
       li.appendChild(btn);
       ol.appendChild(li);
     });
-    if (others.length) appendOthers(ol, others, items.length);
+    if (others.length) appendOthers(ol, others);
   }
 
   /* ---------------- 내 돌탑 지우기 ---------------- */
@@ -1216,6 +1264,7 @@
 
   // 👥 접속자 수 (나 포함) — 연결되기 전에는 숨겨요
   function updateLiveCount() {
+    srvPickCounts();
     const el = $('liveCount');
     if (!el) return;
     const on = liveOn && Live.isOnline();
@@ -1223,7 +1272,7 @@
     if (!on) return;
     el.textContent = multiServer && liveServer ? '🧭 ' + liveServer + ' · 👥 ' + (Live.count() + 1) + '명' : '👥 ' + (Live.count() + 1) + '명 접속 중';
     el.title = (multiServer ? liveServer + '에 함께 접속해 있는 사람 수 (나 포함). 같은 서버 사람끼리 보여요.' : '지금 캠퍼스에 함께 접속해 있는 사람 수 (나 포함)') +
-      (visitTotal ? ' · 지금까지 다녀간 사람(추정) ' + visitTotal.toLocaleString() + '명' : '') + ' · 누르면 서버 목록';
+      (visitTotal ? ' · 지금까지 다녀간 사람(추정) ' + visitTotal.toLocaleString() + '명' : '');
   }
 
   function chatTime(at) {
@@ -1333,6 +1382,7 @@
       onCount: updateLiveCount,
       onStatus: updateLiveCount,
       onServer: function (id, name) { liveServer = name; updateLiveCount(); },
+      onServers: srvPickCounts,
       onLog: function (e) {
         if (!$('chatBox').hidden) {
           const ol = $('chatLog');
@@ -1408,6 +1458,7 @@
 
   function bind() {
     $('btnStart').addEventListener('click', submitWelcome);
+    if ($('srvPick')) $('srvPick').addEventListener('click', onSrvPick);
     $('inName').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitWelcome(); } });
     $('profileChip').addEventListener('click', openWelcome);
     $('btnRandomName').addEventListener('click', rerollProfile);

@@ -384,7 +384,7 @@
     const cat = window.DATA && DATA.category ? DATA.category(t.cat) : { emoji: '✨', label: '' };
     const name = (t.name || '익명');
     const wish = '“' + (t.wish || '') + '”';
-    const host = location.host || 'stonetower';
+    const host = 'stonetower.net';   // 카드에는 늘 정식 주소만 (시험 주소·IP가 찍히지 않게)
     const font = '"Jua", "Gowun Dodum", sans-serif';
     const body = '"Gowun Dodum", sans-serif';
     g.textBaseline = 'middle';
