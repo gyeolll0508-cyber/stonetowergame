@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.56.1   # latest는 GitHub API로 버전을 찾다가 한도에 걸릴 수 있어 고정해요
       - name: 로컬 Supabase 시작 + 마이그레이션 전부 적용
         # 필요 없는 서비스는 빼고 띄워요 (DB·저장소는 남겨요)
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
