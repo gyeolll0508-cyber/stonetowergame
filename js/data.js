@@ -2,7 +2,7 @@
  * data.js — 게임 전체에서 쓰는 기본 데이터
  *  - 캠퍼스 지도(건물·길·연못 위치)
  *  - 소원 카테고리, 캐릭터 색, 응원 문구
- *  - 처음 실행할 때 보여 줄 예시 돌탑
+ *  - 나무를 심지 않는 자리(TREE_FREE), 금칙어(BAD_WORDS — DB has_banned_word와 같은 목록)
  *  ※ 캠퍼스 배치는 게임용으로 단순화한 것이며 실제 지도와 다를 수 있어요.
  * ========================================================= */
 (function () {
@@ -15,7 +15,9 @@
   const START = { x: 1200, y: 1870 };
 
   // 다른 돌탑과 떨어져야 하는 최소 거리 (10px = 1m)
-  const TOWER_GAP = 30;
+  //  새 돌탑부터 30 → 55로 넓혔어요. 서버(servers.tower_gap)에 값이 있으면 store.js가 그 값으로 바꿔요.
+  //  DB 트리거(supabase/migrations/…_release.sql check_tower_gap)도 같은 값으로 막아요.
+  const TOWER_GAP = 55;
 
   // 소원 기원 게이지가 100%가 되는 층수
   const GAUGE_MAX = 15;
@@ -158,20 +160,16 @@
     { name: '교환학생', color: '#ba68c8', hair: 'bun', face: 'wink', hairColor: 'blond' }
   ];
 
-  // 처음 실행할 때 캠퍼스에 세워 둘 예시 돌탑
-  const DEMO_TOWERS = [
-    { id: 'demo1', name: '개신동 다람쥐', color: '#ffb74d', x: 1040, y: 1010, cat: 'study',  wish: '이번 학기 전공 A+ 받게 해주세요!', best: 9,  likes: 12,
-      cheers: [['도서관 메이트', '같이 A+ 가요! 📚'], ['선배', '할 수 있어요!']] },
-    { id: 'demo2', name: '솔못 오리',     color: '#4fc3f7', x: 900,  y: 1350, cat: 'job',    wish: '원하는 회사 최종 합격하기 🙏',   best: 15, likes: 27,
-      cheers: [['취준생', '저도 같이 붙어요!'], ['익명', '꼭 이뤄질 거예요! ✨']] },
-    { id: 'demo3', name: '중도 지박령',   color: '#7986cb', x: 1650, y: 820,  cat: 'health', wish: '시험기간에도 아프지 않기',         best: 5,  likes: 6,
-      cheers: [['룸메', '밥 잘 챙겨 먹어!']] },
-    { id: 'demo4', name: '벚꽃 엔딩',     color: '#f48fb1', x: 670,  y: 810,  cat: 'love',   wish: '봄 축제 전에 썸 성공!',            best: 11, likes: 19,
-      cheers: [['동기', '화이팅! 💪']] },
-    { id: 'demo5', name: '공대 곰돌이',   color: '#81c784', x: 2240, y: 760,  cat: 'friend', wish: '팀플 조원들이랑 끝까지 사이좋게',   best: 3,  likes: 4,  cheers: [] },
-    { id: 'demo6', name: '기숙사 야식왕', color: '#ff8a80', x: 1700, y: 380,  cat: 'etc',    wish: '기숙사 추첨 꼭 붙게 해주세요',     best: 7,  likes: 9,
-      cheers: [['옆방', '같이 살아요 🛏️']] }
-  ];
+  // 예시 돌탑(가짜 돌탑 6개)은 없앴어요(B11). 예전에 예시 돌탑이 있던 자리 — 나무 배치가 바뀌지 않게
+  //  (나무가 바뀌면 이미 세운 돌탑 위에 나무가 생길 수 있어요) 이 자리 근처에는 예전처럼 나무를 심지 않아요.
+  const TREE_FREE = [[1040, 1010], [900, 1350], [1650, 820], [670, 810], [2240, 760], [1700, 380]];
+
+  // 금칙어 (말풍선·닉네임·소원). DB의 has_banned_word()(supabase/migrations/…_release_guard.sql)와 같은 목록이에요.
+  const BAD_WORDS = ['씨발', '시발', 'ㅅㅂ', 'ㅆㅂ', '병신', 'ㅂㅅ', '좆', '개새끼', '새끼', '지랄', 'fuck', 'shit'];
+  function hasBadWord(s) {
+    const k = String(s || '').replace(/\s+/g, '').toLowerCase();
+    return BAD_WORDS.some(function (w) { return k.indexOf(w) >= 0; });
+  }
 
   function category(id) {
     return CATEGORIES.find(function (c) { return c.id === id; }) || CATEGORIES[CATEGORIES.length - 1];
@@ -213,7 +211,9 @@
     COLOR_GROUPS: COLOR_GROUPS,
     QUICK_CHEERS: QUICK_CHEERS,
     NPCS: NPCS,
-    DEMO_TOWERS: DEMO_TOWERS,
+    TREE_FREE: TREE_FREE,
+    BAD_WORDS: BAD_WORDS,
+    hasBadWord: hasBadWord,
     category: category,
     gauge: gauge,
     timeAgo: timeAgo,

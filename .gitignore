@@ -8,3 +8,13 @@ Thumbs.db
 
 .vercel
 .env*
+
+# 부하 실험 결과 (loadtest/README.md)
+loadtest/results/
+
+# 비밀번호·키를 담은 파일
+*.env
+*_pw.*
+
+# 파이썬 캐시
+__pycache__/

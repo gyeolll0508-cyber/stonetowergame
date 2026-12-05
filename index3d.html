@@ -2,20 +2,35 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <!-- 확대 막기(maximum-scale·user-scalable=no)는 뺐어요 (A3, 저시력 사용자) — 캠퍼스 화면은 touch-action: none이라 두 손가락 확대가 게임 확대로 가요 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>사이버 돌탑 쌓기 3D · 충북대</title>
   <meta name="description" content="충북대학교 캠퍼스를 참고한 3D 캠퍼스를 거닐며 돌탑을 쌓고 소원을 비는 참여형 웹게임">
+  <!-- 링크 미리보기 카드 (B5) — 돌탑 링크(/t/번호)는 api/t.js가 돌탑마다 따로 만들어요 -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="사이버 돌탑 쌓기">
+  <meta property="og:title" content="사이버 돌탑 쌓기 · 충북대">
+  <meta property="og:description" content="충북대 3D 캠퍼스를 거닐며 소원을 담아 돌탑을 쌓아요 🪨">
+  <meta property="og:image" content="https://stonetower.net/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#cfe8b4">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪨</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=2026112502">
-  <link rel="stylesheet" href="css/style3d.css?v=2026112507">
+  <link rel="stylesheet" href="css/style.css?v=2026120301">
+  <link rel="stylesheet" href="css/style3d.css?v=2026120602">
   <link rel="stylesheet" href="css/tower-mgmt.css?v=2026112401">
-  <!-- Three.js를 인터넷(CDN)에서 불러와요. import 'three' → 아래 주소 -->
+  <!-- Three.js를 인터넷(CDN)에서 불러와요. import 'three' → 아래 주소
+       integrity(SRI, A4): CDN 파일이 바뀌면 불러오지 않아요. 버전을 올리면 해시도 같이 바꿔야 해요
+       (해시 만들기: curl -sL 주소 | openssl dgst -sha384 -binary | openssl base64 -A) -->
   <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+    {
+      "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" },
+      "integrity": { "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js": "sha384-GY5FqjttLCFRt/McQbyaVdCk2O1IQtOeX8Py6NfD89BIAsIyJFRl4UgSXrk2vXAk" }
+    }
   </script>
 </head>
 <body>
@@ -45,8 +60,8 @@
       </button>
       <!-- 저장에 문제가 있을 때(오프라인 등)만 보여요 -->
       <div id="netBadge" class="badge" hidden></div>
-      <div id="liveCount" class="badge live-count" title="지금 캠퍼스에 함께 접속해 있는 사람 수 (나 포함)" hidden></div>
-      <button id="btnAccount" class="chip account-chip" type="button" hidden>🔐 기기 연결</button>
+      <button id="liveCount" class="badge live-count" type="button" title="지금 캠퍼스에 함께 접속해 있는 사람 수 (나 포함) · 누르면 서버 목록" hidden></button>
+      <button id="btnAccount" class="chip account-chip" type="button" hidden>🔐 로그인</button>
     </div>
   </header>
 
@@ -66,6 +81,13 @@
 
   <nav class="actionbar">
     <button id="btnBuild" class="btn primary" type="button">🪨 여기에 돌탑 쌓기</button>
+    <!-- 여기서 쌓을 수 없을 때: 이유 + 가까운 빈자리로 이동 (B3·B6) -->
+    <div id="buildHint" class="build-hint" role="status" hidden>
+      <span id="buildHintText"></span>
+      <button id="btnBuildSpot" class="btn primary" type="button">🌿 가까운 잔디로 이동</button>
+      <button id="btnBuildServer" class="btn" type="button" hidden>🧭 빈자리 많은 서버로</button>
+      <button id="btnBuildHintX" class="chat-x" type="button" aria-label="안내 닫기">✕</button>
+    </div>
     <button id="btnGoMine" class="btn go-mine" type="button" title="내 돌탑 앞으로 바로 이동 (M)" hidden>📍 <span class="lbl">내 돌탑으로 이동</span><span class="lbl-s">내 돌탑</span></button>
     <button id="btnList" class="btn" type="button">🏆 <span class="lbl">돌탑 </span>순위</button>
     <button id="btnChat" class="btn icon" type="button" aria-label="말풍선 창 열기" title="말풍선 창 열기 (Enter) — 보낸 말은 내 머리 위에 5초 동안 떠요" hidden>💬<small id="chatUnread" aria-label="안 읽은 말풍선"></small></button>
@@ -93,7 +115,7 @@
   <div id="backdrop" class="backdrop"></div>
 
   <!-- 처음 방문 -->
-  <div id="mWelcome" class="layer modal wide" role="dialog" aria-labelledby="welcomeTitle">
+  <div id="mWelcome" class="layer modal wide" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
     <div class="modal-hero">🪨🌿🪨</div>
     <h2 id="welcomeTitle">사이버 돌탑 쌓기</h2>
     <p class="sub">충북대 캠퍼스를 거닐며 소원을 담아 돌탑을 쌓아요.<br>높이 쌓을수록 <b>소원 기원 게이지</b>가 차올라요!</p>
@@ -110,6 +132,11 @@
           <span>옷 색</span>
           <div id="colorPick"></div>
         </div>
+        <!-- 돌탑을 세우기 전까지: 열린 서버가 둘 이상이면 고를 수 있어요 (기본은 자동 배정된 서버) -->
+        <div id="welcomeSrv" class="field" hidden>
+          <span>서버</span>
+          <div id="srvPick" class="srv-pick" role="radiogroup" aria-label="서버"></div>
+        </div>
       </div>
       <!-- 캐릭터 꾸미기 (처음 입장 + 닉네임 눌렀을 때 같은 창) -->
       <section class="deco" aria-labelledby="decoTitle">
@@ -123,11 +150,11 @@
         <div id="facePick" class="deco-opts" role="radiogroup" aria-label="표정"></div>
       </section>
     </div>
-    <button id="btnStart" class="btn primary wide" type="button">캠퍼스 입장하기</button>
+    <div class="modal-foot"><button id="btnStart" class="btn primary wide" type="button">캠퍼스 입장하기</button></div>
   </div>
 
   <!-- 소원 작성 -->
-  <div id="mWish" class="layer modal" role="dialog" aria-labelledby="wishTitle">
+  <div id="mWish" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="wishTitle">
     <h2 id="wishTitle">어떤 소원을 빌까요?</h2>
     <div id="catPick" class="cats"></div>
     <label class="field">
@@ -141,7 +168,7 @@
   </div>
 
   <!-- 쌓는 방법 고르기 -->
-  <div id="mMode" class="layer modal" role="dialog" aria-labelledby="modeTitle">
+  <div id="mMode" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="modeTitle">
     <h2 id="modeTitle">어떻게 쌓을까요?</h2>
     <button id="btnModeSolo" class="mode-card" type="button">
       <span class="ico">🪨</span><span><b>직접 쌓기</b><small>나 혼자 차근차근 쌓아요</small></span>
@@ -153,7 +180,7 @@
   </div>
 
   <!-- 친구에게 도움 요청하기 -->
-  <div id="mInvite" class="layer modal" role="dialog" aria-labelledby="inviteTitle">
+  <div id="mInvite" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
     <h2 id="inviteTitle">🤝 누구에게 부탁할까요?</h2>
     <label class="field">
       <span>친구 닉네임</span>
@@ -169,7 +196,7 @@
   </div>
 
   <!-- 도움 요청을 받았을 때 -->
-  <div id="mHelpAsk" class="layer modal" role="dialog" aria-labelledby="helpAskTitle">
+  <div id="mHelpAsk" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="helpAskTitle">
     <div class="modal-hero">🪨🤝🪨</div>
     <h2 id="helpAskTitle">함께 쌓아 줄래요?</h2>
     <p class="sub"><b id="helpAskName"></b>님이 돌탑 쌓기를 도와 달래요!<br><span id="helpAskWish"></span></p>
@@ -181,13 +208,21 @@
   </div>
 
   <!-- 도움말 -->
-  <div id="mHelp" class="layer modal" role="dialog" aria-labelledby="helpTitle">
+  <div id="mHelp" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <h2 id="helpTitle">이렇게 놀아요</h2>
+    <!-- 핵심 3단계만 먼저 (B6) — 휴대폰/PC에 맞는 설명만 보여요. 자세한 설명은 아래 접은 칸에 -->
+    <ol class="help help-short">
+      <li><b>① 걸어가기</b> — <span class="for-touch">가고 싶은 땅을 <b>탭</b>해요. 화면을 끌면 시점이 돌아가요.</span><span class="for-mouse">땅을 <b>클릭</b>하거나 <kbd>WASD</kbd>·<kbd>방향키</kbd>로 걸어요. 화면을 끌거나 <kbd>Q</kbd>/<kbd>E</kbd>로 시점을 돌려요.</span></li>
+      <li><b>② 자리 잡기</b> — 발밑 링이 <b style="color:#2f7a45">초록색</b>인 잔디밭에서 <b>🪨 여기에 돌탑 쌓기</b>를 누르고 소원을 적어요. (한 사람당 돌탑 1개)</li>
+      <li><b>③ 돌 쌓기</b> — 위에서 움직이는 돌을 <span class="for-touch"><b>탭</b>해서</span><span class="for-mouse"><b>클릭</b>(또는 <kbd>Space</kbd>)해서</span> 떨어뜨려요. <b>15층</b>이면 소원 기원 게이지 100%!</li>
+    </ol>
+    <details class="help-more">
+      <summary>더 자세한 설명 보기</summary>
     <ol class="help">
       <li><b>이동</b> — 땅을 탭(클릭)하면 그곳으로 걸어가요. 키보드는 <kbd>WASD</kbd>/<kbd>방향키</kbd>(보는 방향 기준).</li>
       <li><b>지도</b> — 왼쪽 위 지도를 누르면 크게 열려요. <b>건물 이름이나 원하는 곳</b>을 누르면 바로 그곳으로 이동해요.</li>
       <li><b>인증샷</b> — 오른쪽 아래 📷 버튼(<kbd>P</kbd>)을 누르면 지금 화면이 폴라로이드 사진이 돼요. 💾 사진 저장으로 내려받을 수 있어요.</li>
-      <li><b>시점</b> — <kbd>Q</kbd>/<kbd>E</kbd>로 좌우 360° 돌리고, <kbd>R</kbd>/<kbd>F</kbd>로 위아래로 기울여요. 화면을 마우스나 손가락으로 <b>끌면</b> 시점이 돌아가고, 두 손가락으로 벌리면 확대돼요.</li>
+      <li><b>시점</b> — <kbd>Q</kbd>/<kbd>E</kbd>로 좌우 360° 돌리고, <kbd>R</kbd>/<kbd>F</kbd>로 위아래로 기울여요. 화면을 마우스나 손가락으로 <b>끌면</b> 끈 쪽으로 시점이 돌아가고, 두 손가락으로 벌리면 확대돼요.</li>
       <li><b>돌탑 세우기</b> — 발밑 링이 <b style="color:#2f9a55">초록색</b>인 잔디밭에서 <b>여기에 돌탑 쌓기</b>를 누르고 소원을 적어요. 중앙도서관 남쪽 <b>소원 돌탑 마당</b>을 추천해요! (한 사람당 돌탑 1개)</li>
       <li><b>돌 쌓기</b> — 돌 모양은 매번 <b>무작위</b>로 바뀌어요. 7층까지는 납작돌·네모돌·긴돌만 나오고, 8층부터 몽돌, 10층부터 조약돌, 15층부터 둥근돌, 18층부터 뾰족돌도 나와요. 위에서 움직이는 돌을 <b>탭</b>해서 떨어뜨려요. (<kbd>Space</kbd>)</li>
       <li><b>함께 쌓기</b> — 쌓으러 갈 때 <b>친구에게 도움 요청하기</b>를 고르고 지금 접속해 있는 친구 닉네임을 적으면, 친구가 내 곁으로 와서 한 층씩 번갈아 쌓을 수 있어요. 돌탑과 기록은 부탁한 사람 것이에요.</li>
@@ -198,12 +233,14 @@
       <li><b>응원</b> — 다른 사람의 돌탑을 눌러 소원을 보고 ♥ 좋아요와 응원 한마디를 남겨요.</li>
       <li><b>말풍선</b> — 지금 접속한 친구들이 캠퍼스에 함께 보여요. 돌탑을 쌓는 친구는 열심히 돌을 쌓는 모습으로 보여요. 💬 버튼(또는 <kbd>Enter</kbd>)으로 말하면 내 머리 위에 5초 동안 말풍선이 떠요. 오른쪽 위 👥는 지금 접속한 사람 수예요. 주고받은 말은 💬 창에 이 기기에만 기록돼요.</li>
       <li><b>UI 접기</b> — 왼쪽의 🙈 버튼(또는 <kbd>H</kbd>)으로 버튼·정보를 접어 캠퍼스를 넓게 볼 수 있어요.</li>
+      <li><b>공유·찾기</b> — 돌탑 창의 🔗 공유로 내 돌탑 링크를 보낼 수 있어요. 🏆 순위 창 위 검색칸에 친구 닉네임을 적으면 그 돌탑 앞으로 바로 가요.</li>
     </ol>
+    </details>
     <button id="btnHelpClose" class="btn primary wide" type="button">알겠어요!</button>
   </div>
 
   <!-- 내 돌탑 지우기 확인 -->
-  <div id="mDelTower" class="layer modal" role="dialog" aria-labelledby="delTowerTitle">
+  <div id="mDelTower" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="delTowerTitle">
     <h2 id="delTowerTitle">돌탑을 지울까요?</h2>
     <p class="sub">지운 돌탑은 <b>모두의 캠퍼스에서 사라지고 되돌릴 수 없어요.</b><br>지운 뒤에는 새 돌탑을 세울 수 있어요.</p>
     <p id="delTowerWish" class="del-wish"></p>
@@ -213,19 +250,32 @@
     </div>
   </div>
 
+  <!-- 서버 목록 (B3): 서버마다 지도가 따로예요. 사람 수·빈자리를 보고 옮겨 가 구경할 수 있어요 -->
+  <div id="mServers" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="srvTitle">
+    <h2 id="srvTitle">🧭 서버 둘러보기</h2>
+    <p class="sub">서버마다 지도와 돌탑이 따로예요.</p>
+    <ul id="srvList" class="srv-list" aria-live="polite"></ul>
+    <div class="row-btns">
+      <button id="btnSrvMine" class="btn" type="button" hidden>📍 내 돌탑 서버로</button>
+      <button id="btnSrvClose" class="btn primary" type="button">닫기</button>
+    </div>
+  </div>
+
   <!-- 계정: 다른 기기에서 이어 하기 -->
-  <div id="mAccount" class="layer modal" role="dialog" aria-labelledby="accTitle">
+  <div id="mAccount" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="accTitle">
     <h2 id="accTitle">🔐 다른 기기에서도 내 돌탑</h2>
     <p id="accStatus" class="sub"></p>
     <section id="accLink" class="acc-box">
-      <h3>① 이 기기 계정에 이메일 연결</h3>
-      <p class="muted small">지금 돌탑과 기록은 그대로 두고 이메일만 연결해요.</p>
+      <h3>① 이 기기에 계정 연결</h3>
+      <p class="muted small">지금 돌탑과 기록은 그대로 두고 구글이나 이메일만 연결해요.</p>
+      <button id="btnAccGoogle" class="btn primary wide" type="button"><svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>구글 계정 연결</button>
       <input id="inLinkEmail" class="acc-input" type="email" autocomplete="email" placeholder="이메일 주소">
-      <button id="btnLinkSend" class="btn primary wide" type="button">인증 메일 보내기</button>
+      <button id="btnLinkSend" class="btn wide" type="button">인증 메일 보내기</button>
     </section>
     <section id="accLogin" class="acc-box">
       <h3>② 다른 기기에서 로그인</h3>
-      <p class="muted small">원래 기기에서 이메일을 연결해 둔 계정으로 로그인해요. 새 계정은 만들지 않아요.</p>
+      <p class="muted small">원래 기기에서 구글이나 이메일을 연결해 둔 계정으로 로그인해요.</p>
+      <button id="btnLoginGoogle" class="btn wide" type="button"><svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>구글로 로그인</button>
       <input id="inLoginEmail" class="acc-input" type="email" autocomplete="email" placeholder="연결해 둔 이메일 주소">
       <button id="btnLoginSend" class="btn wide" type="button">로그인 메일 보내기</button>
     </section>
@@ -240,17 +290,29 @@
     <section id="accLinked" class="acc-box" hidden>
       <button id="btnLogout" class="btn wide" type="button">로그아웃</button>
     </section>
+    <p class="privacy-note">🔒 이메일(또는 구글 계정)은 <b>로그인에만</b> 쓰고 다른 사람에게 보이지 않아요. 돌탑에는 닉네임과 소원만 보여요.</p>
     <button id="btnAccClose" class="btn wide" type="button">닫기</button>
   </div>
 
+  <!-- 모두의 캠퍼스에 세우기: 계정 연결 (B1) -->
+  <div id="mPublish" class="layer modal" role="dialog" aria-modal="true" aria-labelledby="pubTitle">
+    <h2 id="pubTitle">🌏 모두의 캠퍼스에 세우기</h2>
+    <p class="sub">지금 돌탑은 이 기기에서만 보여요. 세우면 캠퍼스에 들어온 모두에게 보여요.</p>
+    <p class="muted small">한 사람이 돌탑 하나만 세울 수 있도록, 처음 한 번만 계정을 연결해 주세요.
+      연결해 두면 다른 기기에서도 내 돌탑을 이어서 쌓을 수 있어요. 지금 돌탑과 기록은 그대로예요.</p>
+    <button id="btnPubGoogle" class="btn primary wide" type="button"><svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>구글 계정으로 연결하고 세우기</button>
+    <button id="btnPubEmail" class="btn wide" type="button">✉️ 이메일 코드로 연결하고 세우기</button>
+    <button id="btnPubLater" class="btn wide" type="button">나중에 (이 기기에만 두기)</button>
+    <p class="privacy-note">🔒 이메일(또는 구글 계정)은 <b>로그인에만</b> 쓰고 다른 사람에게 보이지 않아요. 돌탑에는 닉네임과 소원만 보여요.</p>
+  </div>
+
   <!-- 돌탑 상세 -->
-  <aside id="sTower" class="layer sheet" aria-labelledby="twName">
-    <div class="sheet-grab"></div>
+  <aside id="sTower" class="layer sheet" role="dialog" aria-modal="true" aria-labelledby="twName">
+    <div class="sheet-grab" aria-hidden="true" title="아래로 끌어서 닫기"></div>
     <button class="sheet-close" data-close type="button" aria-label="닫기">✕</button>
     <div class="tw-head">
       <span id="twCat" class="cat-badge"></span>
       <span id="twMine" class="mine-badge" hidden>내 돌탑</span>
-      <span id="twDemo" class="demo-badge" hidden>예시</span>
     </div>
     <h2 id="twName" class="tw-name"></h2>
     <p id="twWish" class="tw-wish"></p>
@@ -265,7 +327,10 @@
     </div>
     <div class="tw-actions">
       <button id="twLike" class="btn like" type="button">♡ <span id="twLikeCount">0</span></button>
+      <button id="twShare" class="btn" type="button" hidden>🔗 공유</button>
+      <button id="twCard" class="btn" type="button" title="인스타 스토리용 세로 카드 이미지 (1080×1920)" hidden>🖼 카드</button>
       <div id="twOwner" class="owner-actions" hidden>
+        <button id="btnPublish" class="btn primary" type="button" hidden>🌏 모두의 캠퍼스에 세우기</button>
         <button id="btnRestack" class="btn primary" type="button">🪨 다시 쌓기</button>
         <button id="btnEditWish" class="btn" type="button">✏️ 소원 수정</button>
         <button id="btnDelTower" class="btn danger" type="button">🗑 지우기</button>
@@ -282,8 +347,8 @@
   </aside>
 
   <!-- 돌탑 목록 -->
-  <aside id="sList" class="layer sheet" aria-labelledby="listTitle">
-    <div class="sheet-grab"></div>
+  <aside id="sList" class="layer sheet" role="dialog" aria-modal="true" aria-labelledby="listTitle">
+    <div class="sheet-grab" aria-hidden="true" title="아래로 끌어서 닫기"></div>
     <button class="sheet-close" data-close type="button" aria-label="닫기">✕</button>
     <h2 id="listTitle">🏆 돌탑 순위</h2>
     <p id="listSummary" class="muted small"></p>
@@ -292,6 +357,7 @@
       <button data-sort="likes" type="button">♥ 좋아요순</button>
       <button data-sort="recent" type="button">🕒 최신순</button>
     </div>
+    <input id="listSearch" class="list-search" type="search" maxlength="20" placeholder="🔍 친구 닉네임이나 소원으로 찾기" aria-label="돌탑 찾기 (닉네임·소원)" autocomplete="off" enterkeyhint="search">
     <div id="listCats" class="quick"></div>
     <ol id="listItems" class="tower-list"></ol>
   </aside>
@@ -332,6 +398,7 @@
         <div class="gauge"><i id="rsGaugeFill"></i></div>
         <small id="rsGaugeLabel"></small>
         <p id="rsNote" class="muted small"></p>
+        <button id="rsPublish" class="btn primary wide" type="button" hidden>🌏 모두의 캠퍼스에 세우기</button>
         <button id="rsDecorate" class="btn wide" type="button" hidden>🎨 돌탑 꾸미기</button>
         <div class="row-btns">
           <button id="rsExit" class="btn" type="button">캠퍼스로</button>
@@ -353,18 +420,18 @@
     </div>
   </section>
 
-  <script src="js/data.js?v=2026112504"></script>
+  <script src="js/data.js?v=2026120301"></script>
   <script src="js/stones.js?v=2026112503"></script>
   <script src="js/avatar.js?v=2026112206"></script>
   <!-- 온라인 공유(Supabase): 라이브러리 + 연결 정보. 불러오지 못하면 브라우저 저장만 사용 -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-  <script src="js/supabase-config.js?v=2026112206"></script>
-  <script src="js/store.js?v=2026112401"></script>
-  <script src="js/live.js?v=2026112506"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" integrity="sha384-rwykjmWNwVxboyFmvK9OXN0wj9hnMHA2aAHtits54DuACyCq0M2PrSNxhRb+hvXT" crossorigin="anonymous"></script>
+  <script src="js/supabase-config.js?v=2026120301"></script>
+  <script src="js/store.js?v=2026120602"></script>
+  <script src="js/live.js?v=2026120603"></script>
   <!-- 친구와 번갈아 돌 쌓기 -->
   <script src="js/coop.js?v=2026112502"></script>
   <!-- 돌탑 인증샷(폴라로이드) 찍기·저장 -->
-  <script src="js/photo.js?v=2026112501"></script>
+  <script src="js/photo.js?v=2026120602"></script>
   <!-- 관리자 모드에서 저장한 건물 배치 불러오기 (index3d.html?admin 으로 열면 관리자 버튼이 보여요) -->
   <script src="js/layout-data.js?v=2026112301"></script>
   <script src="js/layout.js?v=2026112206"></script>
@@ -401,7 +468,7 @@
         ? Promise.reject(new Error('file'))
         // 서버에 저장된 배치(맵 크기 포함)를 먼저 받아 와요 — 3D 파일들이 불러올 때 맵 크기를 읽어서 (늦으면 2.5초 뒤 지난번 배치로)
         : (window.Layout ? Layout.ready(2500) : Promise.resolve()).then(function () {
-            return Promise.all([import('./js3d/campus3d.js?v=2026112510'), import('./js3d/stack3d.js?v=2026112506')]);
+            return Promise.all([import('./js3d/campus3d.js?v=2026120602'), import('./js3d/stack3d.js?v=2026120301')]);
           }).then(function (mods) {
             mods[0].prepare(document.getElementById('campus'));
           });
@@ -416,12 +483,12 @@
         // 이미 2D로 보이고 있으니 "2D로 보기" 버튼은 숨겨요
         document.querySelectorAll('.mode-link').forEach(function (a) { a.hidden = true; });
         document.querySelectorAll('[data-bgm-toggle]').forEach(function (b) { b.hidden = true; });
-        return load('js/campus.js?v=2026112501').then(function () { return load('js/stack.js?v=2026112206'); });
+        return load('js/campus.js?v=2026120301').then(function () { return load('js/stack.js?v=2026112206'); });
       }).then(function () {
         // 서버에 저장된 건물 배치를 먼저 받아 와요 (늦으면 2.5초 뒤 지난번 배치로 시작)
         return window.Layout ? Layout.ready(2500) : null;
       }).then(function () {
-        return load('js/main.js?v=2026112508');
+        return load('js/main.js?v=2026120603');
       }).then(function () {
         hideLoading();
         if (reason === 'file') App.toast('3D는 로컬 서버로 열어야 보여요. 지금은 2D 지도예요 🗺️');

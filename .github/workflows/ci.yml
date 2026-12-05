@@ -1,0 +1,58 @@
+# 자동 검사 (B7): 브랜치에 올리거나 PR을 만들면 문법 검사와 규칙 단위 테스트를 돌려요.
+#  깨진 코드가 main에 합쳐지기 전에 잡아요.
+#  migrations 작업: 로컬 Supabase(도커)에 supabase/migrations/를 처음부터 적용하고 tests/db/smoke.sql로 검사해요.
+#  (운영·테스트 프로젝트에는 아무것도 하지 않아요 — 키도 쓰지 않아요)
+name: check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 문법 검사 (js/ 일반 스크립트, api/)
+        run: |
+          for f in js/*.js api/*.js; do node --check "$f"; done
+      - name: 문법 검사 (js3d/ ES 모듈)
+        run: |
+          for f in js3d/*.js; do node --input-type=module --check < "$f" || { echo "문법 오류: $f"; exit 1; }; done
+      - name: vercel.json 확인
+        run: node -e "JSON.parse(require('fs').readFileSync('vercel.json','utf8'))"
+      - name: 규칙 단위 테스트 (js3d/logic.js)
+        run: node --test tests/logic.test.mjs
+      - name: 캐시 버전(?v=) 한 모듈에 한 버전인지 확인
+        run: |
+          # 같은 파일을 서로 다른 ?v=로 불러오면 모듈이 두 벌 생겨요
+          grep -rhoE "[A-Za-z0-9_-]+\.js\?v=[0-9]+" js3d index3d.html | sort -u | awk -F'?v=' '{print $1}' | uniq -d > dup.txt || true
+          if [ -s dup.txt ]; then echo "버전이 다른 import:"; cat dup.txt; exit 1; fi
+
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.56.1   # latest는 GitHub API로 버전을 찾다가 한도에 걸릴 수 있어 고정해요
+      - name: 로컬 Supabase 시작 + 마이그레이션 전부 적용
+        # 필요 없는 서비스는 빼고 띄워요 (DB·저장소는 남겨요)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+      - name: 적용 결과 검사 (tests/db/smoke.sql)
+        run: |
+          command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f tests/db/smoke.sql
+      - name: 두 번 적용해도 괜찮은지 (마이그레이션은 여러 번 실행해도 되게 만들었어요)
+        run: |
+          for f in supabase/migrations/*.sql; do
+            psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -q -f "$f" > /dev/null || { echo "다시 실행 실패: $f"; exit 1; }
+          done
+      - name: 정리
+        if: always()
+        run: supabase stop --no-backup || true
