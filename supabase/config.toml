@@ -1,0 +1,7 @@
+# 로컬·CI용 Supabase 설정 (B7) — 운영·테스트 프로젝트 설정이 아니에요.
+#  CI가 `supabase start`로 로컬 DB를 띄우고 supabase/migrations/를 순서대로 적용한 뒤
+#  tests/db/smoke.sql로 검사해요. 적지 않은 값은 Supabase CLI 기본값을 써요.
+project_id = "stonetowergame"
+
+[db.seed]
+enabled = false

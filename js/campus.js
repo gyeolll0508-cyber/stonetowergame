@@ -193,7 +193,7 @@
       if (DATA.PLACES.some(function (p) {
         return (p.type === 'field' && distToRect(x, y, p) < 20) || (p.type !== 'pond' && distToRect(x, y, p) < 40);
       })) continue;
-      if (DATA.DEMO_TOWERS.some(function (t) { return Math.hypot(t.x - x, t.y - y) < 80; })) continue;
+      if (DATA.TREE_FREE.some(function (t) { return Math.hypot(t[0] - x, t[1] - y) < 80; })) continue;
       if (Math.hypot(x - DATA.START.x, y - DATA.START.y) < 140) continue;
       if (trees.some(function (t) { return Math.hypot(t.x - x, t.y - y) < 46; })) continue;
       trees.push({ x: x, y: y, s: 0.8 + r() * 0.5, kind: r() < 0.25 ? 'pine' : (r() < 0.25 ? 'blossom' : 'round') });

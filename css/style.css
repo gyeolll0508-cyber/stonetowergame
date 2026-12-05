@@ -16,7 +16,7 @@
   --ok: #5cb87a;
   --warn: #f0b43c;
   --danger: #ec6a5c;
-  --muted: #8a7b6c;
+  --muted: #72655a;   /* 글자 대비 4.5:1 이상 (A3) — 예전 #8a7b6c는 3.98:1 */
   --radius: 18px;
   --shadow: 0 4px 0 var(--line);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -142,7 +142,7 @@ kbd {
   padding: 8px 16px;
   border: 2.5px solid var(--line);
   border-radius: 12px;
-  background: #b98654;
+  background: #8f633b;   /* #fff8e8 글자와 대비 4.9:1 (A3) — 예전 #b98654는 3.0:1 */
   color: #fff8e8;
   box-shadow: 0 3px 0 var(--line);
   font-family: 'Jua', sans-serif;

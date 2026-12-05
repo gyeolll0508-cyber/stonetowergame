@@ -12,11 +12,11 @@
  *   - M / 미니맵 누르기: 전체 지도 (mapui.js)
  * ========================================================= */
 import * as THREE from 'three';
-import * as L from './logic.js?v=2026112501';
-import { buildWorld } from './world.js?v=2026112501';
-import { makeTower, makeCharacter, makeBuildSite } from './actors.js?v=2026112502';
-import * as MapUI from './mapui.js?v=2026112503';
-import * as Admin from './admin.js?v=2026112501';
+import * as L from './logic.js?v=2026120301';
+import { buildWorld } from './world.js?v=2026120301';
+import { makeTower, makeCharacter, makeBuildSite } from './actors.js?v=2026120301';
+import * as MapUI from './mapui.js?v=2026120301';
+import * as Admin from './admin.js?v=2026120601';
 const DATA = window.DATA;
 const Store = window.Store;
 
@@ -49,7 +49,7 @@ const towers = new Map();   // id → { data, sig, obj, label }
 let towerList = [];
 let highlightId = null;
 let lastLoc = '';
-let buildRing = null, tapMark = null, buildCheckT = 0;
+let buildRing = null, tapMark = null, buildCheckT = 0, lastBuildable;
 let admin = null;           // 관리자 모드 (admin.js) — ?admin 으로 열었을 때만 버튼이 보여요
 const ADMIN_DIST_MAX = 220; // 관리자 모드에서는 더 멀리서 내려다볼 수 있어요
 let placeLabels = [];
@@ -77,19 +77,49 @@ function removeLabel(lb) {
   if (i >= 0) labels.splice(i, 1);
   lb.el.remove();
 }
+// 돌탑 이름표 정리 (B6): 위쪽 HUD에 가리는 이름표는 숨기고, 가까운 몇 개만, 겹치면 가까운 것 하나만 보여 줘요
+//  내 돌탑·고른 돌탑 이름표는 늘 보여요
+const TOWER_LABELS_MOBILE = 6, TOWER_LABELS_PC = 14;
+let hudBottom = 0;
+function measureHud() {
+  const hud = document.querySelector('.hud');
+  hudBottom = hud && !document.body.classList.contains('ui-folded') ? hud.getBoundingClientRect().bottom : 0;
+}
+function showLabel(lb, vis, x, y, d) {
+  if (vis !== lb.shown) { lb.el.style.display = vis ? '' : 'none'; lb.shown = vis; }
+  if (!vis) return;
+  lb.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-100%)';
+  lb.el.style.zIndex = String(1000 - Math.round(d));
+  if (!lb.w) { lb.w = lb.el.offsetWidth; lb.h = lb.el.offsetHeight; }
+}
 function updateLabels() {
   const w = window.innerWidth, h = window.innerHeight;
+  const cands = [];
   labels.forEach(function (lb) {
     lb.getPos(tmpV);
     const d = tmpV.distanceTo(camera.position);
     tmpV.project(camera);
-    const vis = tmpV.z < 1 && tmpV.z > -1 && Math.abs(tmpV.x) < 1.1 && Math.abs(tmpV.y) < 1.1 && d < lb.maxDist * (cam.dist / 36 + 0.4);
-    if (vis !== lb.shown) { lb.el.style.display = vis ? '' : 'none'; lb.shown = vis; }
-    if (vis) {
-      const x = (tmpV.x + 1) / 2 * w, y = (1 - tmpV.y) / 2 * h;
-      lb.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-100%)';
-      lb.el.style.zIndex = String(1000 - Math.round(d));
+    const vis = !lb.off && tmpV.z < 1 && tmpV.z > -1 && Math.abs(tmpV.x) < 1.1 && Math.abs(tmpV.y) < 1.1 && d < lb.maxDist * (cam.dist / 36 + 0.4);
+    const x = (tmpV.x + 1) / 2 * w, y = (1 - tmpV.y) / 2 * h;
+    if (vis && lb.towerId) { lb.sx = x; lb.sy = y; lb.d = d; cands.push(lb); return; }
+    showLabel(lb, vis, x, y, d);
+  });
+  if (!cands.length) return;
+  cands.forEach(function (lb) { lb.pri = lb.mine ? 2 : (lb.towerId === highlightId ? 1 : 0); });
+  cands.sort(function (a, b) { return b.pri - a.pri || a.d - b.d; });
+  const max = mobile ? TOWER_LABELS_MOBILE : TOWER_LABELS_PC;
+  const boxes = [];
+  let n = 0;
+  cands.forEach(function (lb) {
+    const bw = lb.w || 90, bh = lb.h || 24;
+    const box = [lb.sx - bw / 2, lb.sy - bh, lb.sx + bw / 2, lb.sy];
+    let ok = true;
+    if (!lb.pri) {
+      ok = n < max && box[1] > hudBottom &&
+        !boxes.some(function (o) { return box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]; });
     }
+    if (ok) { boxes.push(box); n++; }
+    showLabel(lb, ok, lb.sx, lb.sy, lb.d);
   });
 }
 
@@ -127,7 +157,17 @@ function stepChar(c, dt, speed) {
 }
 
 const npcRand = L.seeded(99);
+// NPC 4명은 실제 접속자가 적을 때만 보여요 (B11, 팀이 정할 것 7번 추천안)
+//  같은 서버에 나 말고 NPC_HIDE_AT명 이상 접속해 있으면 숨겨요. 늘 보이게 하려면 Infinity, 완전히 빼려면 0
+const NPC_HIDE_AT = 3;
+let npcShown = true;
 function updateNpcs(dt) {
+  const show = peers.size < NPC_HIDE_AT;
+  if (show !== npcShown) {
+    npcShown = show;
+    npcs.forEach(function (n) { n.mesh.root.visible = show; if (n.label) n.label.off = !show; });
+  }
+  if (!show) return;
   npcs.forEach(function (n) {
     if (n.tx == null) {
       n.wait -= dt;
@@ -275,10 +315,13 @@ function update(dt) {
     buildCheckT = 0.2;
     const show = !!Store.getProfile() && !Store.myTower() && !adminOn();
     buildRing.visible = show;
+    let ok = null;
     if (show) {
-      const ok = Campus.canBuildHere().ok;
+      ok = Campus.canBuildHere().ok;
       buildRing.material.color.set(ok ? 0x4fd17a : 0xff7a6b);
     }
+    // ‘여기에 돌탑 쌓기’ 버튼을 미리 흐리게 (B6) — 바뀔 때만 알려요
+    if (ok !== lastBuildable) { lastBuildable = ok; if (opts.onBuildable) opts.onBuildable(ok); }
   }
   if (buildRing.visible) {
     const p = L.toV3(player.x, player.y);
@@ -429,15 +472,16 @@ function onMove(e) {
     gesture.type = 'rotate';
     gesture.lx = e.clientX; gesture.ly = e.clientY;
   }
+  // 끌기는 게임처럼 "끌어당긴 쪽으로 바라보기" — 왼쪽으로 끌면 Q를 누른 것처럼, 오른쪽으로 끌면 E처럼 돌아요 (B6)
   if (gesture.type === 'rotate' && e.pointerId === gesture.id) {
-    cam.yawT += (e.clientX - gesture.lx) * 0.006;
+    cam.yawT -= (e.clientX - gesture.lx) * 0.006;
     cam.yaw = cam.yawT;
     setPitch(cam.pitch + (e.clientY - gesture.ly) * 0.004);
     gesture.lx = e.clientX; gesture.ly = e.clientY;
   } else if (gesture.type === 'pinch' && pointers.size >= 2) {
     const pi = pinchInfo();
     if (pi.d > 10) Campus.zoomBy(pi.d / gesture.d);
-    cam.yawT += (pi.mx - gesture.mx) * 0.006;
+    cam.yawT -= (pi.mx - gesture.mx) * 0.006;
     cam.yaw = cam.yawT;
     setPitch(cam.pitch + (pi.my - gesture.my) * 0.004);
     gesture.d = pi.d; gesture.mx = pi.mx; gesture.my = pi.my;
@@ -493,6 +537,7 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = w < h ? 58 : 45;   // 세로 화면은 시야를 넓게
   camera.updateProjectionMatrix();
+  measureHud();
 }
 
 /* ---------------- 건물 이름표 (관리자 모드에서 바뀌면 다시 만들어요) ---------------- */
@@ -527,6 +572,8 @@ function syncTowers(list) {
     const label = addLabel(Store.isMine(t.id) ? 'tower mine' : 'tower', labelText(t), function (v) {
       v.set(obj.group.position.x, Math.max(obj.topY + 0.5, 3.1), obj.group.position.z); // 캐릭터 이름표보다 위
     });
+    label.towerId = t.id;            // 이름표 정리(updateLabels)에서 써요
+    label.mine = Store.isMine(t.id);
     towers.set(t.id, { data: t, sig: sig, obj: obj, label: label });
   });
   towers.forEach(function (tw, id) {
@@ -585,9 +632,10 @@ const Campus = {
       const npc = { name: n.name, color: n.color, x: p.x, y: p.y, tx: null, ty: null, walk: 0, moving: false, heading: r() * 6, wait: r() * 3 };
       npc.mesh = makeCharacter(n.color, n);
       scene.add(npc.mesh.root);
-      addLabel('npc', n.name, function (v) { const q = L.toV3(npc.x, npc.y); v.set(q.x, 2.1, q.z); });
+      npc.label = addLabel('npc', n.name, function (v) { const q = L.toV3(npc.x, npc.y); v.set(q.x, 2.1, q.z); });
       npcs.push(npc);
     });
+    setInterval(measureHud, 1000);   // UI 접기·창 크기에 따라 HUD 높이가 바뀌어요
 
     // 돌탑 가능 여부 링 · 탭 표시
     buildRing = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.3, 40).rotateX(-Math.PI / 2),
@@ -837,6 +885,38 @@ const Campus = {
   canBuildHere: function (ignoreId) {
     const list = towerList.length ? towerList : Store.towers();
     return L.canBuild(player.x, player.y, list, trees.filter(function (t) { return !t.hidden; }), ignoreId);
+  },
+
+  // 가까운 빈자리(돌탑을 세울 수 있는 잔디) 찾기 → { x, y } 또는 null (B3·B6 "가까운 빈자리로")
+  //  지금 자리에서 가까운 곳부터 둥글게 넓혀 가며 찾아요
+  findBuildSpot: function () {
+    const list = towerList.length ? towerList : Store.towers();
+    const tr = trees.filter(function (t) { return !t.hidden; });
+    const b = L.BOUND;
+    for (let r = 12; r <= 900; r += 12) {
+      const steps = Math.max(12, Math.round(r / 6));
+      for (let k = 0; k < steps; k++) {
+        const a = k / steps * Math.PI * 2;
+        const px = player.x + Math.cos(a) * r, py = player.y + Math.sin(a) * r;
+        if (px < b.x1 + 20 || px > b.x2 - 20 || py < b.y1 + 20 || py > b.y2 - 20) continue;
+        if (L.blocked(px, py)) continue;
+        if (L.canBuild(px, py, list, tr).ok) return { x: px, y: py };
+      }
+    }
+    return null;
+  },
+
+  // 가까운 빈자리로 옮겨 가요 → 옮긴 자리 또는 null
+  goToBuildSpot: function () {
+    const s = Campus.findBuildSpot();
+    if (!s) return null;
+    player.x = s.x; player.y = s.y;
+    player.tx = player.ty = null;
+    player.moving = false;
+    Object.keys(keys).forEach(function (k) { keys[k] = false; });
+    cam.free = false;
+    buildCheckT = 0;
+    return s;
   },
 
   pause: function () {
